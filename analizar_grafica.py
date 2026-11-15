@@ -1,0 +1,307 @@
+"""Analiza la tarjeta grafica y deja en proyecto.yaml (seccion 'lector') el modelo y
+los ajustes con los que LectorLocal no llena la grafica: siempre con margen para
+Windows, VS Code y el navegador, para que todo siga fluido mientras trabajas.
+
+    .venv\\Scripts\\python.exe analizar_grafica.py
+
+No hace falta ejecutarlo a mano: lo hace instalar.py y, despues, el servidor, que lo
+repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
+Los ajustes van en proyecto.yaml si la carpeta tiene ficha de Agentic OS, y si no
+en lector.yaml (se crea solo). No toca tu eleccion: si pones un modelo en vez de
+'auto', se respeta.
+Solo usa la biblioteca estandar de Python.
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.request
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://localhost:11434").rstrip("/")
+
+
+def ruta_config(carpeta: str = AQUI) -> str:
+    """Donde van los ajustes: con Agentic OS, en la ficha del proyecto (proyecto.yaml),
+    para gestionarlos alli; si no, en lector.yaml, que se crea solo."""
+    ficha = os.path.join(carpeta, "proyecto.yaml")
+    return ficha if os.path.isfile(ficha) else os.path.join(carpeta, "lector.yaml")
+
+
+FICHA = ruta_config()
+
+# Modelos para leer codigo, de mas a menos capaz: (nombre en Ollama, GB de pesos en
+# Q4 como los da Ollama, KB de cache por token). La cache sale de la arquitectura de
+# cada uno: 2 x capas x cabezas KV x 128 x 2 bytes (f16). Si sale un modelo mejor,
+# se anade aqui con sus tres datos.
+MODELOS = [
+    ("qwen2.5-coder:32b", 20.0, 256),
+    ("qwen2.5-coder:14b", 9.0, 192),
+    ("qwen2.5-coder:7b", 4.7, 56),
+    ("qwen2.5-coder:3b", 1.9, 36),
+    ("qwen2.5-coder:1.5b", 1.0, 28),
+]
+VENTANA = 8192        # tokens por llamada: los bloques de LectorLocal caben de sobra
+FIJO_GB = 0.8         # lo que usa Ollama ademas de pesos y cache (CUDA, calculos)
+RESERVA_MIN_GB = 1.5  # para Windows, VS Code y el navegador, aunque ahora no usen la grafica
+
+INICIO = "# >>> LectorLocal: el modelo de IA. El servidor lo lee en cada llamada: lo que cambies vale desde la siguiente."
+FIN = "# <<< LectorLocal"
+
+
+# ---------------------------------------------------------------- la grafica
+
+def _vram_de_ollama() -> float:
+    """GB que ocupa ya un modelo cargado en Ollama: no cuentan como 'en uso'."""
+    try:
+        with urllib.request.urlopen(OLLAMA + "/api/ps", timeout=3) as r:
+            return sum(m.get("size_vram", 0) for m in json.loads(r.read()).get("models", [])) / 2**30
+    except Exception:
+        return 0.0
+
+
+def detectar_grafica() -> dict:
+    """La grafica NVIDIA con mas memoria (nvidia-smi). Si no hay, el nombre de las que haya."""
+    smi = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
+    try:
+        salida = subprocess.run(
+            [smi, "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=15).stdout
+        gpus = [{"nombre": n.strip(), "vram_gb": int(t) / 1024, "en_uso_gb": int(u) / 1024}
+                for n, t, u in (f.split(",") for f in salida.strip().splitlines() if f.count(",") == 2)]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        gpus = []
+    if gpus:
+        grafica = max(gpus, key=lambda g: g["vram_gb"])
+        grafica["en_uso_gb"] = max(0.0, grafica["en_uso_gb"] - _vram_de_ollama())
+        grafica["tipo"] = "nvidia"
+        return grafica
+    nombres = []
+    if os.name == "nt":  # de las demas, Windows solo da bien el nombre
+        try:
+            salida = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"],
+                                    capture_output=True, text=True, timeout=30).stdout
+            nombres = [n.strip() for n in salida.splitlines() if n.strip()]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return {"nombre": ", ".join(nombres) or "ninguna", "vram_gb": 0.0, "en_uso_gb": 0.0,
+            "tipo": "otra" if nombres else "ninguna"}
+
+
+def modelos_instalados() -> set:
+    """Los modelos que tiene Ollama, preguntandole a el o, si esta cerrado, en su carpeta."""
+    try:
+        with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=3) as r:
+            return {m["name"] for m in json.loads(r.read()).get("models", [])}
+    except Exception:
+        pass
+    base = os.environ.get("OLLAMA_MODELS") or os.path.join(os.path.expanduser("~"), ".ollama", "models")
+    biblioteca = os.path.join(base, "manifests", "registry.ollama.ai", "library")
+    instalados = set()
+    if os.path.isdir(biblioteca):
+        for nombre in os.listdir(biblioteca):
+            carpeta = os.path.join(biblioteca, nombre)
+            if os.path.isdir(carpeta):
+                instalados |= {f"{nombre}:{etiqueta}" for etiqueta in os.listdir(carpeta)}
+    return instalados
+
+
+# ---------------------------------------------------------------- la recomendacion
+
+def uso_gb(pesos_gb: float, kb_por_token: int, ventana: int, paralelo: int) -> float:
+    """Memoria de grafica que ocupa un modelo: pesos + cache de cada bloque a la vez + lo fijo."""
+    return pesos_gb * 1e9 / 2**30 + kb_por_token * ventana * paralelo / 2**20 + FIJO_GB
+
+
+def recomendar(grafica: dict, instalados: set) -> dict:
+    """El modelo mas capaz que cabe dejando la reserva libre, con 2 bloques a la vez si se
+    puede (4 en graficas de 16 GB o mas). Prefiere uno que ya este instalado."""
+    total = grafica["vram_gb"]
+    reserva = max(RESERVA_MIN_GB, grafica["en_uso_gb"] + 0.5)
+    presupuesto = total - reserva
+    paralelos = (4, 2, 1) if total >= 16 else (2, 1)
+
+    def mejor(candidatos):
+        for nombre, pesos, kb in candidatos:
+            for paralelo in paralelos:
+                uso = uso_gb(pesos, kb, VENTANA, paralelo)
+                if uso <= presupuesto:
+                    return nombre, paralelo, uso
+        return None
+
+    ideal = mejor(MODELOS) if grafica["tipo"] == "nvidia" and presupuesto > 0 else None
+    if ideal is None:
+        nombre = MODELOS[-1][0]
+        return {"modelo": nombre, "num_ctx": 4096, "paralelo": 1, "uso_estimado_gb": 0.0,
+                "instalado": nombre in instalados,
+                "motivo": "Sin grafica NVIDIA con sitio: la IA ira por la CPU, lenta. "
+                          "mapa_archivo y buscar_en_archivo no usan IA y van igual de rapido."}
+    nombre, paralelo, uso = ideal
+    recomendado = {"modelo": nombre, "num_ctx": VENTANA, "paralelo": paralelo, "uso_estimado_gb": round(uso, 1),
+                   "instalado": nombre in instalados}
+    if nombre not in instalados:
+        alternativa = mejor([m for m in MODELOS if m[0] in instalados])
+        if alternativa:  # mientras no descargues el ideal, el mejor de los que tienes
+            recomendado.update(modelo=alternativa[0], paralelo=alternativa[1],
+                               uso_estimado_gb=round(alternativa[2], 1), instalado=True, mejor_si_lo_descargas=nombre)
+            uso = alternativa[2]
+    recomendado["motivo"] = (f"{_gb(total)} GB de grafica: {_gb(reserva)} GB quedan libres para Windows, VS Code "
+                             f"y el navegador, y la IA usa unos {_gb(uso)} GB")
+    return recomendado
+
+
+def _gb(valor: float) -> str:
+    return f"{valor:.1f}".replace(".", ",")
+
+
+# ---------------------------------------------------------------- proyecto.yaml
+
+def _valor(texto: str):
+    texto = texto.strip()
+    if texto.startswith('"'):
+        fin = texto.find('"', 1)
+        return texto[1:fin] if fin > 0 else texto[1:]
+    texto = "" if texto.startswith("#") else re.sub(r"\s+#.*$", "", texto).strip()
+    if texto.lower() in ("true", "false"):
+        return texto.lower() == "true"
+    for tipo in (int, float):
+        try:
+            return tipo(texto)
+        except ValueError:
+            pass
+    return texto
+
+
+def leer_seccion(ruta: str) -> dict:
+    """La seccion 'lector' de proyecto.yaml: claves de primer nivel y, dentro de
+    'grafica' y 'recomendado', las suyas. Vacia si no hay archivo o seccion."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            lineas = f.read().splitlines()
+    except OSError:
+        return {}
+    seccion, sub, dentro = {}, None, False
+    for linea in lineas:
+        if not dentro:
+            dentro = re.match(r"^lector:\s*(?:#.*)?$", linea) is not None
+            continue
+        if not linea.strip() or linea.lstrip().startswith("#"):
+            continue
+        if not linea[0].isspace():
+            break  # empieza otra seccion
+        m = re.match(r"^(\s+)([a-z_]+):\s*(.*)$", linea)
+        if not m:
+            continue
+        sangria, clave, valor = len(m.group(1).expandtabs(2)), m.group(2), _valor(m.group(3))
+        if sangria <= 2:
+            if clave in ("grafica", "recomendado"):
+                sub = seccion[clave] = {}
+            else:
+                seccion[clave], sub = valor, None
+        elif sub is not None:
+            sub[clave] = valor
+    return seccion
+
+
+def _yaml(valor) -> str:
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    if isinstance(valor, (int, float)):
+        return str(valor)
+    if valor == "auto":
+        return "auto"
+    return '"' + str(valor).replace('"', "'") + '"'
+
+
+def _bloque(eleccion: dict, grafica: dict, recomendado: dict) -> list:
+    elegido = lambda clave: _yaml(eleccion.get(clave, "auto") if eleccion.get(clave) not in (None, "") else "auto")
+    lineas = [
+        INICIO,
+        "#     'auto' = lo recomendado para tu grafica. analizar_grafica.py rellena 'grafica' y 'recomendado'.",
+        "lector:",
+        f"  modelo: {elegido('modelo'):<22} # auto, o un modelo de Ollama, p. ej. \"qwen2.5-coder:3b\"",
+        f"  num_ctx: {elegido('num_ctx'):<21} # auto, o la ventana en tokens (p. ej. 8192)",
+        f"  paralelo: {elegido('paralelo'):<20} # auto, o cuantos bloques se leen a la vez (1, 2 o 4)",
+        "  grafica:                       # la escribe analizar_grafica.py",
+        f"    nombre: {_yaml(grafica['nombre'])}",
+        f"    vram_gb: {grafica['vram_gb']:.1f}",
+        f"    en_uso_gb: {grafica['en_uso_gb']:.1f}",
+        f"    analizada: {_yaml(datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))}",
+        "  recomendado:                   # la escribe analizar_grafica.py",
+    ]
+    lineas += [f"    {clave}: {_yaml(valor)}" for clave, valor in recomendado.items()]
+    return lineas + [FIN]
+
+
+def grafica_cambiada(guardada: dict, actual: dict) -> bool:
+    """Otra grafica (otro PC, o una nueva): hay que volver a recomendar."""
+    if not guardada:
+        return True
+    try:
+        memoria = abs(float(guardada.get("vram_gb", 0)) - actual["vram_gb"]) > 0.25
+    except (TypeError, ValueError):
+        memoria = True
+    return str(guardada.get("nombre", "")) != actual["nombre"] or memoria
+
+
+def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict) -> None:
+    """Reescribe solo la seccion 'lector' del archivo; el resto queda tal cual. Si el archivo
+    no existe (lector.yaml, sin Agentic OS), lo crea."""
+    if not os.path.isfile(ruta):
+        cabecera = ("# Ajustes de LectorLocal. Se crean solos al instalar y se rehacen si cambias de grafica:\n"
+                    "# no hace falta tocarlos. Para fijar otro modelo, cambia 'auto' por su nombre.\n")
+        with open(ruta, "w", encoding="utf-8", newline="") as f:
+            f.write(cabecera)
+    with open(ruta, encoding="utf-8", newline="") as f:
+        texto = f.read()
+    salto = "\r\n" if "\r\n" in texto else "\n"
+    lineas = texto.split(salto)
+    nuevo = _bloque(eleccion, grafica, recomendado)
+    if INICIO in lineas and FIN in lineas:
+        a, b = lineas.index(INICIO), lineas.index(FIN)
+        lineas[a : b + 1] = nuevo
+    elif any(re.match(r"^lector:\s*(?:#.*)?$", l) for l in lineas):  # escrita a mano, sin las marcas
+        a = next(i for i, l in enumerate(lineas) if re.match(r"^lector:\s*(?:#.*)?$", l))
+        b = a + 1
+        while b < len(lineas) and (not lineas[b].strip() or lineas[b][0].isspace() or lineas[b].startswith("#")):
+            b += 1
+        lineas[a:b] = nuevo
+    else:
+        while lineas and lineas[-1] == "":
+            lineas.pop()
+        lineas += [""] + nuevo + [""]
+    temporal = ruta + ".tmp"
+    with open(temporal, "w", encoding="utf-8", newline="") as f:
+        f.write(salto.join(lineas))
+    os.replace(temporal, ruta)  # de golpe: el servidor nunca lee un archivo a medias
+
+
+# ---------------------------------------------------------------- todo junto
+
+def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = FICHA, grafica: dict = None):
+    grafica = grafica or detectar_grafica()
+    recomendado = recomendar(grafica, modelos_instalados())
+    if guardar:
+        guardar_seccion(ruta, leer_seccion(ruta), grafica, recomendado)
+    if mostrar:
+        print(f"Grafica: {grafica['nombre']}"
+              + (f" ({_gb(grafica['vram_gb'])} GB; en uso ahora: {_gb(grafica['en_uso_gb'])} GB)" if grafica["vram_gb"] else ""))
+        print(f"Recomendado: {recomendado['modelo']}, ventana de {recomendado['num_ctx']} tokens, "
+              f"{recomendado['paralelo']} bloque(s) a la vez")
+        print(f"Por que: {recomendado['motivo']}")
+        if not recomendado["instalado"]:
+            print(f"No lo tienes en Ollama. Descargalo con:  ollama pull {recomendado['modelo']}")
+        if recomendado.get("mejor_si_lo_descargas"):
+            print(f"Iria mejor con {recomendado['mejor_si_lo_descargas']}:  ollama pull {recomendado['mejor_si_lo_descargas']}")
+        if guardar:
+            eleccion = leer_seccion(ruta)
+            print(f"Guardado en {ruta} (seccion lector). Con 'auto' se usa lo recomendado; "
+                  f"ahora: modelo={eleccion.get('modelo', 'auto')}, num_ctx={eleccion.get('num_ctx', 'auto')}, "
+                  f"paralelo={eleccion.get('paralelo', 'auto')}.")
+    return grafica, recomendado
+
+
+if __name__ == "__main__":
+    analizar()

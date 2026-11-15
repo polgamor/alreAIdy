@@ -1,0 +1,19 @@
+# Entorno y caches de Python
+.venv/
+__pycache__/
+*.pyc
+
+# Ajustes de cada PC: se crean solos al instalar
+lector.yaml
+*.tmp
+
+# Copias de versiones anteriores: ahora las guarda git
+*.bak
+*.bak-v*
+
+# Ficha personal de Agentic OS (describe el PC de quien lo usa)
+proyecto.yaml
+CLAUDE.md
+
+# Archivo grande de pruebas antiguas
+carga_masiva.txt

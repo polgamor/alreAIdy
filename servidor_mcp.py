@@ -10,17 +10,15 @@ Reparto del trabajo:
 Al servidor solo le llega la ruta: el archivo no pasa por el contexto del
 orquestador, solo lo que devuelve cada herramienta.
 
-Puesta en marcha:
-  1. Ollama con un modelo:  ollama pull qwen2.5-coder:7b
-  2. Python 3.10 o superior con el SDK de MCP:  pip install mcp
-  3. Registrarlo en Claude Code para todos los proyectos:
-       claude mcp add lectorlocal --scope user -- python <carpeta>/servidor_mcp.py
+Instalacion: instalar.bat (o python instalar.py). Deja hecho el entorno de Python,
+el analisis de la grafica, Ollama con su modelo y el registro en Claude Code.
+Despues no hay que tocar nada: si Ollama esta cerrado se abre, si falta el modelo
+se descarga, y si cambias de grafica (otro PC) se vuelve a analizar.
 
-  4. Analizar la grafica:  .venv\\Scripts\\python.exe analizar_grafica.py
-
-Modelo y ajustes: en proyecto.yaml, seccion 'lector' (se lee en cada llamada).
-'auto' usa lo que analizar_grafica.py recomienda para tu tarjeta. Las variables
-de entorno, si las pones, mandan sobre el YAML:
+Modelo y ajustes: seccion 'lector' de proyecto.yaml (con Agentic OS) o de
+lector.yaml (sin el; se crea solo). Se leen en cada llamada. 'auto' usa lo que
+analizar_grafica.py recomienda para la grafica. Las variables de entorno, si las
+pones, mandan sobre el archivo:
   LECTOR_MODELO    modelo de Ollama
   LECTOR_NUM_CTX   ventana del modelo, en tokens
   LECTOR_PARALELO  bloques que se leen a la vez
@@ -32,6 +30,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -41,8 +40,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 try:
     from mcp.server.mcpserver import MCPServer  # SDK de MCP 2.x
-except ImportError:  # SDK 1.x: la misma clase se llamaba FastMCP
-    from mcp.server.fastmcp import FastMCP as MCPServer
+except ImportError:
+    try:  # SDK 1.x: la misma clase se llamaba FastMCP
+        from mcp.server.fastmcp import FastMCP as MCPServer
+    except ImportError:  # registrado con un Python sin el paquete: lo arregla el instalador
+        sys.exit("LectorLocal: a este Python le falta el paquete mcp. Ejecuta instalar.bat "
+                 "(o python instalar.py) en la carpeta de LectorLocal.")
 
 mcp = MCPServer("LectorLocal")
 
@@ -59,7 +62,8 @@ PARALELO = 2  # medido: 4 a la vez iba 1,8x mas rapido que uno a uno; 2 deja la 
 # Topes de escritura. Escribir es unas 50 veces mas lento que leer: las notas de
 # cada bloque van cortas y solo la respuesta final lleva tope largo (con el tope
 # corto se cortaba a media frase).
-NUM_PREDICT_NOTA = 300
+NUM_PREDICT_NOTA = 600   # medido: con 300, la lista larga de un bloque se cortaba y faltaban puntos
+CORTADA = "[NOTA CORTADA]"  # marca de una nota que llego al tope: la respuesta final avisa
 NUM_PREDICT_LINEAS = 120
 NUM_PREDICT_FINAL = 1024
 # Archivo por llamada. El codigo sale a unos 3 caracteres por token y la prosa a
@@ -566,11 +570,23 @@ def _cabecera(nombre: str, lenguaje: str, ini: int, fin: int, total: int) -> str
 
 # ---------------------------------------------------------------- Ollama
 
-try:
-    from analizar_grafica import FICHA, leer_seccion  # en la misma carpeta
-except ImportError:  # sin el script: solo variables de entorno y los valores de arriba
-    FICHA, leer_seccion = None, lambda ruta: {}
-_grafica_analizada = False
+try:  # en la misma carpeta
+    import analizar_grafica as grafica_local
+    import ollama_local
+except ImportError:  # copiado sin sus companeros: solo variables de entorno y los valores de arriba
+    grafica_local = ollama_local = None
+
+
+class Preparando(ErrorLector):
+    """LectorLocal aun se esta poniendo a punto (descargando su modelo): se avisa, no es un fallo."""
+
+
+def _fallo(e: ErrorLector) -> str:
+    return f"{'ESPERA' if isinstance(e, Preparando) else 'ERROR'}: {e}"
+
+
+_revisada = False  # la grafica se mira una vez por arranque del servidor
+_descarga = {}     # el modelo que se esta bajando: modelo, estado, porcentaje, error, terminada
 
 
 def _entero(valor, defecto: int) -> int:
@@ -580,21 +596,48 @@ def _entero(valor, defecto: int) -> int:
         return defecto
 
 
-def _aplicar_ajustes() -> None:
-    """Modelo, ventana y bloques a la vez para esta llamada. Manda la variable de
-    entorno (LECTOR_MODELO...); si no hay, lo que diga proyecto.yaml y, con 'auto',
-    lo recomendado para la grafica. Recien instalado, sin recomendacion aun, se
-    analiza la grafica una vez y se guarda."""
-    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, _grafica_analizada
-    seccion = leer_seccion(FICHA) if FICHA else {}
-    if FICHA and not isinstance(seccion.get("recomendado"), dict) and not _grafica_analizada:
-        _grafica_analizada = True
+def _descargar_en_segundo_plano(modelo: str) -> None:
+    if _descarga.get("modelo") == modelo and (not _descarga.get("terminada") or _descarga.get("error")):
+        return  # ya se esta bajando, o fallo y aun no se ha avisado
+    _descarga.clear()
+    _descarga.update(modelo=modelo, estado="empezando", porcentaje=None, error=None, terminada=False)
+
+    def bajar():
         try:
-            import analizar_grafica
-            analizar_grafica.analizar(guardar=True, mostrar=False, ruta=FICHA)
-            seccion = leer_seccion(FICHA)
-        except Exception:  # sin nvidia-smi, sin permiso para escribir...: se sigue con lo que haya
-            pass
+            for estado, porcentaje in ollama_local.descargar(OLLAMA, modelo):
+                _descarga["estado"] = estado
+                if porcentaje is not None:
+                    _descarga["porcentaje"] = porcentaje
+        except Exception as e:  # sin internet, sin disco...
+            _descarga["error"] = str(e)
+        _descarga["terminada"] = True
+
+    threading.Thread(target=bajar, daemon=True).start()
+
+
+def _preparar() -> None:
+    """Deja todo listo para una herramienta con IA, sin que nadie toque nada:
+      1. Ajustes: si no hay recomendacion, o si la grafica ha cambiado (otro PC), se analiza
+         y se guarda (en proyecto.yaml con Agentic OS; si no, en lector.yaml).
+      2. Modelo, ventana y bloques a la vez: manda la variable de entorno (LECTOR_MODELO...),
+         luego lo elegido en el archivo y, donde diga 'auto', lo recomendado.
+      3. Ollama: si esta instalado pero cerrado, se abre.
+      4. El modelo: si no esta descargado, se descarga en segundo plano y se avisa del avance."""
+    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, _revisada
+    seccion = {}
+    if grafica_local:
+        ruta = grafica_local.ruta_config()
+        seccion = grafica_local.leer_seccion(ruta)
+        if not _revisada:
+            _revisada = True
+            try:
+                actual = grafica_local.detectar_grafica()
+                if (not isinstance(seccion.get("recomendado"), dict)
+                        or grafica_local.grafica_cambiada(seccion.get("grafica"), actual)):
+                    grafica_local.analizar(guardar=True, mostrar=False, ruta=ruta, grafica=actual)
+                    seccion = grafica_local.leer_seccion(ruta)
+            except Exception:  # sin permiso para escribir, nvidia-smi colgado...: se sigue con lo que haya
+                pass
     recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
 
     def elegir(variable, clave, defecto):
@@ -609,6 +652,28 @@ def _aplicar_ajustes() -> None:
     NUM_CTX = max(2048, _entero(elegir("LECTOR_NUM_CTX", "num_ctx", 8192), 8192))
     PARALELO = max(1, _entero(elegir("LECTOR_PARALELO", "paralelo", 2), 2))
     CHARS_POR_BLOQUE = max(4000, (NUM_CTX - NUM_PREDICT_FINAL - 512) * 2)
+
+    if ollama_local is None:
+        return
+    if not ollama_local.abierto(OLLAMA):
+        if ollama_local.ejecutable() is None:
+            raise ErrorLector(f"Ollama no esta instalado en este PC y hace falta para las herramientas con IA: "
+                              f"descargalo de {ollama_local.DESCARGA}. mapa_archivo y buscar_en_archivo funcionan sin el.")
+        if not ollama_local.abrir(OLLAMA):
+            raise ErrorLector("Ollama esta instalado pero no ha arrancado en 30 s: abrelo desde el menu Inicio "
+                              "y vuelve a probar.")
+    modelo = ollama_local.nombre_completo(MODELO)
+    if modelo in ollama_local.modelos(OLLAMA):
+        return
+    _descargar_en_segundo_plano(modelo)
+    if _descarga.get("error"):
+        error = _descarga.get("error")
+        _descarga.clear()  # la siguiente llamada lo reintenta
+        raise ErrorLector(f"no se ha podido descargar el modelo {modelo}: {error}")
+    avance = f"{_descarga['porcentaje']} %" if _descarga.get("porcentaje") is not None else _descarga.get("estado")
+    raise Preparando(f"LectorLocal esta descargando su modelo de IA ({modelo}: {avance}). Solo pasa la primera vez "
+                     "y tarda unos minutos: vuelve a probar en un rato. Mientras, mapa_archivo y buscar_en_archivo "
+                     "funcionan sin IA.")
 
 
 def _post(ruta: str, datos: dict) -> dict:
@@ -658,9 +723,12 @@ def _llamar(prompt: str, num_predict: int, final: bool = False) -> str:
                 f"de {len(prompt)} caracteres con num_ctx={NUM_CTX}. Sube LECTOR_NUM_CTX."
             )
     respuesta = cuerpo.get("response", "").strip()
-    if final and cuerpo.get("done_reason") == "length":
-        respuesta += (f"\n\n[AVISO: respuesta cortada al llegar a {num_predict} tokens; "
-                      "puede faltar informacion. Pregunta algo mas concreto.]")
+    if cuerpo.get("done_reason") == "length":
+        if final:
+            respuesta += (f"\n\n[AVISO: respuesta cortada al llegar a {num_predict} tokens; "
+                          "puede faltar informacion. Pregunta algo mas concreto.]")
+        else:
+            respuesta += " " + CORTADA
     return respuesta
 
 
@@ -731,7 +799,7 @@ def mapa_archivo(ruta: str) -> str:
         return (f"{cabecera}\n\nMapa{nota}:\n" + "\n".join(filas)
                 + "\n\nLee solo el rango que necesites (Read con offset y limit) en vez del archivo entero.")
     except ErrorLector as e:
-        return f"ERROR: {e}"
+        return _fallo(e)
 
 
 @mcp.tool()
@@ -773,7 +841,7 @@ def buscar_en_archivo(
                 salida.append(f"{'>' if n in marcadas else ' '}{n}| {_recorte(lineas[n - 1], regex)}")
         return "\n".join(salida)
     except ErrorLector as e:
-        return f"ERROR: {e}"
+        return _fallo(e)
 
 
 RANGO_LINEAS = re.compile(r"L?(\d+)(?:\s*(?:-|–|a)\s*L?(\d+))?")
@@ -817,7 +885,7 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:
     """
     try:
         inicio = time.time()
-        _aplicar_ajustes()
+        _preparar()
         ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre = _lenguaje(ruta), os.path.basename(ruta)
         try:
@@ -888,7 +956,7 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:
                        + ", ".join(pendientes) + "]")
         return salida
     except ErrorLector as e:
-        return f"ERROR: {e}"
+        return _fallo(e)
 
 
 CITA = re.compile(r"\[L(\d+)(?:\s*-\s*L?(\d+))?\]")
@@ -945,7 +1013,7 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
         inicio = time.time()
         if not pregunta.strip():
             return "ERROR: falta la pregunta"
-        _aplicar_ajustes()
+        _preparar()
         ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre, total = _lenguaje(ruta), os.path.basename(ruta), len(lineas)
         bloques = _bloques(lineas)
@@ -957,7 +1025,7 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                                         "Datos concretos (nombres de funciones, variables y valores), sin rodeos."),
                                 NUM_PREDICT_FINAL, final=True)
             respuesta, dudosas = _comprobar_citas(respuesta, lambda a, b: 1 <= a and b <= total)
-            notas_utiles = 1
+            notas_utiles, respaldo, tramos, cortadas = 1, None, [], 0
         else:
             def anotar(bloque):
                 ini, fin, texto = bloque
@@ -972,10 +1040,13 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                 if re.match(r"^\W*nada\b", nota, re.I) and not CITA.search(nota):
                     return None
                 nota, _ = _comprobar_citas(nota, lambda a, b: ini <= a and b <= fin)
-                return f"[Lineas {ini}-{fin}]\n{nota}"
+                return ini, fin, f"[Lineas {ini}-{fin}]\n{nota}"
 
-            notas = [n for n in _en_paralelo(anotar, bloques) if n]
-            notas_utiles = len(notas)
+            utiles = [n for n in _en_paralelo(anotar, bloques) if n]
+            notas_utiles = len(utiles)
+            tramos = [(ini, fin) for ini, fin, _ in utiles]  # de Python: de fiar aunque el modelo no cite
+            notas = [texto for _, _, texto in utiles]
+            cortadas = sum(CORTADA in n for n in notas)
             if not notas:
                 return (f"[preguntar_a_archivo | {nombre} | {len(bloques)} bloques | {MODELO} | "
                         f"{time.time() - inicio:.0f} s]\n\nNingun bloque parece tener que ver con la pregunta. "
@@ -997,7 +1068,8 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                 + "NOTAS SOBRE CADA PARTE DEL ARCHIVO:\n" + "\n\n".join(notas)
                 + f"\n\n---\nPREGUNTA: {pregunta}\nResponde con esas notas: une lo que se repite, di si algo "
                 "se contradice y no anadas nada que no este en ellas. IMPORTANTE: cada dato de tu respuesta "
-                "lleva al final su cita [L..], copiada tal cual de la nota de la que sale.",
+                "lleva al final su cita [L..], copiada tal cual de la nota de la que sale. Si una nota acaba "
+                f"en {CORTADA}, di que de esa parte puede faltar informacion.",
                 NUM_PREDICT_FINAL, final=True)
             respuesta, dudosas = _comprobar_citas(
                 respuesta, lambda a, b: any(a <= y and x <= b for x, y in respaldo) and b <= total)
@@ -1010,12 +1082,21 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                               + (" ..." if len(citas) > 60 else "") + "]")
         salida = (f"[preguntar_a_archivo | {nombre} | {total} lineas | bloques: {len(bloques)}, "
                   f"con algo que ver: {notas_utiles} | {MODELO} | {time.time() - inicio:.0f} s]\n\n{respuesta}")
-        if dudosas:
+        if dudosas and respaldo is not None and not respaldo:
+            salida += ("\n\n[AVISO: las notas de los bloques no citaban lineas, asi que las citas de la respuesta "
+                       "no se pueden comprobar (van con '?'). Comprueba en los tramos de abajo.]")
+        elif dudosas:
             salida += (f"\n\n[AVISO: citas que no se corresponden con lo leido (marcadas con '?'): {dudosas}. "
                        "Esa parte puede ser inventada.]")
+        if tramos:
+            salida += ("\n\nSale de estos tramos del archivo (los que tenian algo que ver): "
+                       + ", ".join(_rango(a, b) for a, b in tramos) + ".")
+        if cortadas:
+            salida += (f"\n[AVISO: la nota de {cortadas} tramo(s) se corto por largo: puede faltar algo. "
+                       "Pregunta algo mas concreto o lee ese tramo.]")
         return salida + "\n\nLas citas [L..] son comprobables: lee esas lineas antes de dar algo importante por bueno."
     except ErrorLector as e:
-        return f"ERROR: {e}"
+        return _fallo(e)
 
 
 if __name__ == "__main__":

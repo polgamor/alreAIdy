@@ -1,0 +1,408 @@
+# Pruebas de LectorLocal sin grafica ni SDK de MCP: un MCP falso (stub/) y un Ollama falso.
+#   .venv\Scripts\python.exe -B pruebas\pruebas_lector.py      (desde la carpeta del proyecto)
+# Usan como ejemplos archivos de un proyecto de ejemplo (carpeta hermana).
+import ast
+import http.server
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+LECTOR = os.path.dirname(AQUI)                       # la carpeta del proyecto, con servidor_mcp.py
+sys.path.insert(0, os.path.join(AQUI, "stub"))       # el MCP falso va primero: no hace falta el de verdad
+sys.path.insert(0, LECTOR)
+import servidor_mcp as s  # noqa: E402
+
+WEB = os.path.join(os.path.dirname(LECTOR), "proyecto-de-ejemplo")
+if not os.path.isdir(WEB):
+    sys.exit(f"Faltan los archivos de ejemplo: no existe {WEB}")
+ok = ko = 0
+
+
+def espera(nombre, cond, detalle=""):
+    global ok, ko
+    ok, ko = (ok + 1, ko) if cond else (ok, ko + 1)
+    print(("  OK     " if cond else "  FALLO  ") + nombre + ("" if cond else f"  -> {detalle}"))
+
+
+ARCHIVOS = [
+    os.path.join(WEB, "api.php"),
+    os.path.join(WEB, "pruebas", "api_pruebas.php"),
+    os.path.join(WEB, "funciones.php"),
+    os.path.join(WEB, "src", "Catalogo.jsx"),
+    os.path.join(WEB, "pruebas", "prestamos.mjs"),
+    os.path.join(WEB, "pruebas", "prestamos.test.mjs"),
+    os.path.join(WEB, "estilos.css"),
+    os.path.join(WEB, "package.json"),
+    os.path.join(WEB, "package-lock.json"),
+    os.path.join(WEB, "dist", "bundle.js"),
+    os.path.join(WEB, "NOTAS.md"),
+    os.path.join(WEB, "proyecto.yaml"),
+    os.path.join(WEB, "ayuda.html"),
+    os.path.join(LECTOR, "carga_masiva.txt"),
+    os.path.join(LECTOR, "servidor_mcp.py"),
+    os.path.join(AQUI, "pruebas_lector.py"),
+]
+ARCHIVOS = [a for a in ARCHIVOS if os.path.isfile(a)]
+
+print("\n== Bloques: cada linea una vez, en orden, completa y sin pasar del tope")
+for ruta in ARCHIVOS:
+    _, lineas, _ = s._leer(ruta)
+    bloques = s._bloques(lineas)
+    filas = [f.partition("| ") for _, _, t in bloques for f in t.split("\n")]
+    reconstruidas, orden_ok = {}, True
+    anterior = 0
+    for n, _, t in filas:
+        n = int(n)
+        if n < anterior:
+            orden_ok = False
+        anterior = n
+        t = re.sub(r"  \[parte \d+ de \d+ de la linea \d+\]$", "", t)
+        reconstruidas[n] = reconstruidas.get(n, "") + t
+    iguales = all(reconstruidas.get(n) == l for n, l in enumerate(lineas, 1)) and len(reconstruidas) == len(lineas)
+    contiguos = all(b[0] == a[1] + 1 or (b[0] == a[1] and len(lineas[a[1] - 1]) > s.CHARS_POR_BLOQUE - 200)
+                    for a, b in zip(bloques, bloques[1:]))
+    tope = max(len(t) for _, _, t in bloques) <= s.CHARS_POR_BLOQUE
+    espera(f"{os.path.basename(ruta)}: {len(lineas)} lineas en {len(bloques)} bloques",
+           iguales and orden_ok and contiguos and tope,
+           f"iguales={iguales} orden={orden_ok} contiguos={contiguos} tope={tope}")
+
+print("\n== Mapa: los finales de bloque caen en un cierre y Python coincide con ast")
+for ruta in ARCHIVOS:
+    _, lineas, _ = s._leer(ruta)
+    lenguaje = s._lenguaje(ruta)
+    entradas = s._mapa(lineas, lenguaje)
+    if os.path.basename(ruta) == "bundle.js":
+        espera("bundle.js (minificado): mapa_archivo lo dice y no da un mapa sin sentido",
+               "Parece minificado" in s.mapa_archivo(ruta), s.mapa_archivo(ruta)[:300])
+    elif lenguaje in s.LLAVES and lenguaje != "json":
+        largas = [e for e in entradas if e.fin > e.ini]
+        malas = [e for e in largas if not lineas[e.fin - 1].strip()[:1] in "})]"]
+        espera(f"{os.path.basename(ruta)} ({lenguaje}): {len(entradas)} partes; los bloques acaban en '}}', ')' o ']'",
+               entradas and not malas, [f"L{e.ini}-L{e.fin} {e.texto[:40]} -> {lineas[e.fin - 1][:40]!r}" for e in malas[:3]])
+    elif lenguaje == "python":
+        arbol = ast.parse("\n".join(lineas))
+        # el rango empieza en el decorador (@mcp.tool()), si lo hay
+        reales = {(min([n.lineno] + [d.lineno for d in n.decorator_list]), n.end_lineno)
+                  for n in arbol.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+        vistas = {(e.ini, e.fin) for e in entradas}
+        espera(f"{os.path.basename(ruta)}: {len(entradas)} partes, todas las funciones con su rango exacto",
+               reales <= vistas, sorted(reales - vistas)[:3])
+    else:
+        espera(f"{os.path.basename(ruta)} ({lenguaje}): {len(entradas)} partes", True)
+
+api = os.path.join(WEB, "api.php")
+_, lc, _ = s._leer(api)
+mapa_api = s._mapa(lc, "php")
+resp = [e for e in mapa_api if "function biblioteca_prestar" in e.texto]
+espera("api.php: biblioteca_prestar esta en el mapa y acaba en una '}' sin sangria",
+       len(resp) == 1 and lc[resp[0].fin - 1] == "}", resp)
+
+print("\n== Salida de mapa_archivo (muestras)")
+for nombre in ("api.php", "Catalogo.jsx", "estilos.css", "NOTAS.md", "carga_masiva.txt", "bundle.js", "package-lock.json"):
+    ruta = next((a for a in ARCHIVOS if os.path.basename(a) == nombre), None)
+    if ruta:
+        salida = s.mapa_archivo(ruta)
+        print("\n".join(salida.splitlines()[:14]), "\n   ...", f"({len(salida)} caracteres en total)\n")
+
+print("\n== buscar_en_archivo")
+r = s.buscar_en_archivo(api, r"biblioteca_texto_error\(", lineas_contexto=1, max_resultados=3)
+print(r[:1500])
+espera("busca con contexto, marca las lineas que coinciden y dice en que funcion estan",
+       re.search(r"^>\d+\| ", r, re.M) and "(en: " in r and "apariciones" in r, r[:200])
+espera("patron no valido -> ERROR claro", s.buscar_en_archivo(api, "(").startswith("ERROR: patron no valido"))
+espera("sin coincidencias -> 0 lineas", s.buscar_en_archivo(api, "zzzz_no_existe").startswith("0 lineas"))
+bundle = os.path.join(WEB, "dist", "bundle.js")
+if os.path.isfile(bundle):
+    r = s.buscar_en_archivo(bundle, "biblioteca", max_resultados=2)
+    larga = max(len(l) for l in r.splitlines())
+    espera("en un minificado recorta la linea alrededor de la coincidencia", larga < s.MAX_LINEA + 120, larga)
+
+print("\n== Lectura: codificaciones, binarios, vacios y rutas")
+tmp = tempfile.mkdtemp()
+def archivo(nombre, datos):
+    p = os.path.join(tmp, nombre)
+    with open(p, "wb") as f:
+        f.write(datos)
+    return p
+p = archivo("utf16.txt", "hola\r\nadiós\r\n".encode("utf-16"))
+_, l, c = s._leer(p)
+espera("UTF-16 con BOM (PowerShell 5.1) -> 2 lineas, utf-16", l == ["hola", "adiós"] and c == "utf-16", (l, c))
+p = archivo("ansi.txt", "año\nñu\n".encode("cp1252"))
+_, l, c = s._leer(p)
+espera("ANSI (cp1252) -> se lee bien", l == ["año", "ñu"] and c == "cp1252", (l, c))
+p = archivo("bom.txt", "\ufeffuno\ndos".encode("utf-8"))
+_, l, c = s._leer(p)
+espera("UTF-8 con BOM y sin salto final -> sin BOM, 2 lineas", l == ["uno", "dos"] and c == "utf-8", (l, c))
+espera("binario -> ERROR que explica que hay que pasarlo a texto",
+       "binario" in s.mapa_archivo(archivo("x.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00")))
+espera("vacio -> ERROR", "vacio" in s.mapa_archivo(archivo("vacio.txt", b"\n\n  \n")))
+espera("no existe -> ERROR con la ruta", s.mapa_archivo(os.path.join(tmp, "no.txt")).startswith("ERROR: no existe"))
+sql = archivo("volcado.sql", ("CREATE TABLE `socios` (\n  id int\n);\n"
+                              + "".join(f"INSERT INTO `socios` VALUES ({i});\n" for i in range(500))
+                              + "INSERT INTO `libros` VALUES (1);\n").encode())
+m = s.mapa_archivo(sql)
+espera("volcado SQL: junta las INSERT seguidas de la misma tabla", "(500 sentencias)" in m and "libros" in m, m[-300:])
+log = archivo("app.log", ("2026-11-14 10:00 INFO arranca\n" * 50 + "2026-11-14 10:01 ERROR fallo\n"
+                          + "2026-11-14 10:02 WARNING lento\n").encode())
+m = s.mapa_archivo(log)
+espera("log: cuenta las lineas de ERROR y AVISO con la primera", "ERROR: 1 lineas (la primera, L51)" in m, m)
+
+print("\n== Ollama falso: localizar_en_archivo y preguntar_a_archivo")
+llamadas = []
+CLAVE = re.compile(r"biblioteca_texto_error|cupo", re.I)
+
+def ollama_falso(ruta, datos):
+    prompt = datos["prompt"]
+    llamadas.append(prompt)
+    numeradas = re.findall(r"^(\d+)\| (.*)$", prompt, re.M)
+    if "Que lineas de este fragmento" in prompt:
+        hits = [n for n, t in numeradas if CLAVE.search(t)]
+        respuesta = ", ".join(hits) if hits else "NINGUNA"
+    elif "Anota solo lo que dice este fragmento" in prompt:
+        hits = [n for n, t in numeradas if CLAVE.search(t)]
+        respuesta = f"El texto de error sale de biblioteca_texto_error [L{hits[0]}]." if hits else "NADA"
+    elif "NOTAS SOBRE CADA PARTE" in prompt:
+        citas = re.findall(r"\[L\d+\]", prompt)
+        respuesta = "Resumen: " + " ".join(citas) + " y un dato inventado [L99999]."
+    else:
+        respuesta = "Respuesta directa [L1]."
+    return {"response": respuesta, "prompt_eval_count": len(prompt) // 3, "done_reason": "stop"}
+
+s._post = ollama_falso
+s._preparar = lambda: None  # los ajustes de la prueba, sin proyecto.yaml ni Ollama de verdad
+s.CHARS_POR_BLOQUE = 3000  # bloques pequenos para que api.php salga en varios
+r = s.localizar_en_archivo(api, "donde se elige el texto de error?")
+print(r[:1400])
+hits = [n for n, l in enumerate(lc, 1) if CLAVE.search(l)]
+espera("localizar devuelve las lineas senaladas, literales y con su numero",
+       all(f"{n}| {lc[n - 1]}" in r for n in hits), [n for n in hits if f"{n}| {lc[n - 1]}" not in r])
+espera("localizar dice cuantos bloques ha leido y que nada es generado", "nada generado" in r and "bloques leidos" in r)
+antes = len(llamadas)
+r = s.localizar_en_archivo(api, "texto de error", filtro=r"cupo")
+leidos = len(llamadas) - antes
+espera("con filtro solo lee los bloques que lo cumplen", 0 < leidos < len(s._bloques(lc)), leidos)
+r = s.preguntar_a_archivo(api, "de donde sale el texto de error?")
+print(r)
+espera("preguntar: la cita inventada [L99999] sale marcada con '?' y avisa",
+       "[L99999?]" in r and "marcadas con '?'): 1" in r, r[-400:])
+espera("preguntar: las citas buenas quedan sin marcar", re.search(r"\[L\d+\](?!\?)", r) is not None)
+espera("preguntar: los bloques sin nada que ver (NADA) no llegan a la fusion",
+       "NADA" not in [p for p in llamadas if "NOTAS SOBRE CADA PARTE" in p][-1])
+s.CHARS_POR_BLOQUE = 100000
+r = s.preguntar_a_archivo(api, "que hace?")
+espera("archivo de un bloque -> una sola llamada y respuesta con cita valida",
+       "bloques: 1" in r and "[L1]" in r and "AVISO" not in r, r[:300])
+
+print("\n== Truncado y cache de Ollama")
+cuenta = {"n": 0}
+def cache_falsa(ruta, datos):
+    cuenta["n"] += 1
+    leidos = 5 if cuenta["n"] == 1 else len(datos["prompt"]) // 3   # 1a: cache; 2a: lo lee entero
+    return {"response": "vale", "prompt_eval_count": leidos, "done_reason": "stop"}
+s._post = cache_falsa
+espera("si cuenta pocos tokens (cache), repite una vez y sigue", s._llamar("x" * 6000, 10) == "vale" and cuenta["n"] == 2)
+s._post = lambda ruta, datos: {"response": "x", "prompt_eval_count": 5, "done_reason": "stop"}
+try:
+    s._llamar("x" * 6000, 10)
+    espera("si tras repetir sigue leyendo poco -> ERROR de truncado", False)
+except s.ErrorLector as e:
+    espera("si tras repetir sigue leyendo poco -> ERROR de truncado", "corto el texto" in str(e), e)
+s._post = lambda ruta, datos: {"response": "media", "prompt_eval_count": 9999, "done_reason": "length"}
+espera("respuesta final cortada por el tope -> lo avisa", "AVISO: respuesta cortada" in s._llamar("x", 10, final=True))
+
+print("\n== Errores reales de HTTP (servidor de pruebas local)")
+import importlib
+s = importlib.reload(s)
+preparar_de_verdad = s._preparar  # se prueba aparte, con archivos temporales y Ollama simulado
+s._preparar = lambda: None
+class Falso(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        cuerpo = json.dumps({"error": "model 'qwen2.5-coder:7b' not found"}).encode()
+        self.send_response(404); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(cuerpo)
+    def log_message(self, *a):
+        pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), Falso)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+s.OLLAMA = f"http://127.0.0.1:{srv.server_address[1]}"
+r = s.preguntar_a_archivo(api, "que hace?")
+espera("modelo que no esta en Ollama -> dice como descargarlo", "ollama pull" in r, r)
+srv.shutdown()
+s.OLLAMA = "http://127.0.0.1:9"
+r = s.localizar_en_archivo(api, "algo")
+espera("Ollama apagado -> ERROR que lo dice", r.startswith("ERROR: no se pudo hablar con Ollama"), r)
+
+print("\n== proyecto.yaml (seccion lector) y analizar_grafica.py")
+import analizar_grafica as g  # noqa: E402
+todos = {m[0] for m in g.MODELOS}
+nvidia = lambda vram, uso: {"nombre": "NVIDIA de prueba", "vram_gb": vram, "en_uso_gb": uso, "tipo": "nvidia"}
+for vram, uso, modelo, paralelo in [(8.0, 0.2, "qwen2.5-coder:7b", 2), (6.0, 0.2, "qwen2.5-coder:3b", 2),
+                                     (4.0, 0.1, "qwen2.5-coder:1.5b", 2), (12.0, 0.5, "qwen2.5-coder:7b", 2),
+                                     (16.0, 0.5, "qwen2.5-coder:14b", 2), (24.0, 1.0, "qwen2.5-coder:32b", 1)]:
+    r = g.recomendar(nvidia(vram, uso), todos)
+    espera(f"grafica de {vram:g} GB -> {modelo}, {paralelo} a la vez, con 1,5 GB libres como minimo",
+           r["modelo"] == modelo and r["paralelo"] == paralelo and r["uso_estimado_gb"] <= vram - 1.5, r)
+r = g.recomendar(nvidia(8.0, 3.0), todos)
+espera("si la grafica ya va cargada (3 GB en uso), recomienda uno mas pequeno", r["modelo"] == "qwen2.5-coder:3b", r)
+r = g.recomendar({"nombre": "Intel UHD", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "otra"}, todos)
+espera("sin grafica NVIDIA -> el mas pequeno, de uno en uno, avisando de que ira por la CPU",
+       r["modelo"] == "qwen2.5-coder:1.5b" and r["paralelo"] == 1 and "CPU" in r["motivo"], r)
+r = g.recomendar(nvidia(8.0, 0.2), {"qwen2.5-coder:3b"})
+espera("si el ideal no esta descargado, usa el mejor que si tienes y dice cual descargar",
+       r["modelo"] == "qwen2.5-coder:3b" and r["instalado"] and r.get("mejor_si_lo_descargas") == "qwen2.5-coder:7b", r)
+r = g.recomendar(nvidia(8.0, 0.2), set())
+espera("si no tiene ninguno, recomienda el ideal y dice que no esta", r["modelo"] == "qwen2.5-coder:7b" and not r["instalado"], r)
+
+base = 'nombre: "X"\nestado: desarrollo       # idea | desarrollo\ndescripcion: "algo"\nrepositorio: ""\n'
+grafica = nvidia(8.0, 0.2)
+for salto in ("\n", "\r\n"):
+    tipo = "CRLF" if salto == "\r\n" else "LF"
+    ficha = archivo(f"ficha_{tipo}.yaml", base.replace("\n", salto).encode())
+    rec = g.recomendar(grafica, todos)
+    g.guardar_seccion(ficha, g.leer_seccion(ficha), grafica, rec)
+    texto = open(ficha, encoding="utf-8", newline="").read()
+    espera(f"guardar ({tipo}): lo que habia queda igual y la seccion va al final, una vez",
+           texto.startswith(base.replace("\n", salto)) and texto.count(g.INICIO) == 1 and texto.count(g.FIN) == 1
+           and ("\r\n" in texto) == (salto == "\r\n"), texto[:160])
+    sec = g.leer_seccion(ficha)
+    espera(f"leer ({tipo}): 'auto' y la recomendacion, con numeros y si/no de verdad",
+           sec.get("modelo") == "auto" and sec["recomendado"]["modelo"] == "qwen2.5-coder:7b"
+           and sec["recomendado"]["paralelo"] == 2 and sec["recomendado"]["instalado"] is True
+           and sec["grafica"]["vram_gb"] == 8.0, sec)
+with open(ficha, encoding="utf-8", newline="") as f:
+    texto = f.read().replace("  modelo: auto", '  modelo: "qwen2.5-coder:3b"', 1)
+with open(ficha, "w", encoding="utf-8", newline="") as f:
+    f.write(texto)
+g.guardar_seccion(ficha, g.leer_seccion(ficha), grafica, rec)
+texto = open(ficha, encoding="utf-8", newline="").read()
+espera("volver a analizar respeta el modelo que elegiste y no duplica la seccion",
+       g.leer_seccion(ficha).get("modelo") == "qwen2.5-coder:3b" and texto.count(g.INICIO) == 1, g.leer_seccion(ficha))
+arriba = {m.group(1): m.group(2) for m in (re.match(r"^([a-z_]+):\s*(.*)$", l, re.I) for l in texto.splitlines()) if m}
+espera("aos.js (que solo lee lo que no tiene sangria) sigue viendo lo mismo, mas 'lector' vacio",
+       set(arriba) == {"nombre", "estado", "descripcion", "repositorio", "lector"} and arriba["estado"].startswith("desarrollo")
+       and arriba["lector"] == "", arriba)
+
+print("\n== Preparacion automatica del servidor, con la grafica y Ollama simulados")
+con_ao, sin_ao = tempfile.mkdtemp(), tempfile.mkdtemp()
+open(os.path.join(con_ao, "proyecto.yaml"), "w").write('nombre: "X"\n')
+espera("con Agentic OS (hay proyecto.yaml) los ajustes van ahi; sin el, a lector.yaml",
+       g.ruta_config(con_ao).endswith("proyecto.yaml") and g.ruta_config(sin_ao) == os.path.join(sin_ao, "lector.yaml"))
+config = os.path.join(sin_ao, "lector.yaml")
+g.ruta_config = lambda carpeta=None: config
+g.detectar_grafica = lambda: nvidia(8.0, 0.2)
+g.modelos_instalados = lambda: todos
+ollama_real, s.ollama_local = s.ollama_local, None  # primero, solo los ajustes
+s._revisada = False
+preparar_de_verdad()
+texto = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
+espera("recien instalado, sin Agentic OS: crea lector.yaml con la recomendacion y la usa",
+       texto.startswith("# Ajustes de LectorLocal") and g.INICIO in texto
+       and (s.MODELO, s.NUM_CTX, s.PARALELO) == ("qwen2.5-coder:7b", 8192, 2), texto[:200])
+with open(config, encoding="utf-8") as f:
+    texto = f.read().replace('"NVIDIA de prueba"', '"Otra grafica"').replace("vram_gb: 8.0", "vram_gb: 4.0")
+with open(config, "w", encoding="utf-8") as f:
+    f.write(texto)
+s._revisada = False
+preparar_de_verdad()
+espera("si cambia la grafica (otro PC), lo nota y vuelve a analizar",
+       g.leer_seccion(config)["grafica"]["nombre"] == "NVIDIA de prueba", g.leer_seccion(config).get("grafica"))
+with open(config, encoding="utf-8") as f:
+    texto = f.read().replace("  modelo: auto", '  modelo: "qwen2.5-coder:3b"', 1)
+with open(config, "w", encoding="utf-8") as f:
+    f.write(texto)
+preparar_de_verdad()
+espera("usa el modelo elegido en el archivo y, en lo que es 'auto', lo recomendado",
+       (s.MODELO, s.NUM_CTX, s.PARALELO) == ("qwen2.5-coder:3b", 8192, 2), (s.MODELO, s.NUM_CTX, s.PARALELO))
+os.environ["LECTOR_MODELO"] = "otro:1b"
+preparar_de_verdad()
+espera("la variable LECTOR_MODELO manda sobre el archivo", s.MODELO == "otro:1b", s.MODELO)
+del os.environ["LECTOR_MODELO"]
+
+
+class OllamaSimulado:
+    DESCARGA = ollama_real.DESCARGA
+    nombre_completo = staticmethod(ollama_real.nombre_completo)
+
+    def __init__(self, abierto=False, instalado=True, arranca=True, tiene=("qwen2.5-coder:3b",), falla=None):
+        self.esta_abierto, self.instalado, self.arranca, self.lista, self.falla = abierto, instalado, arranca, set(tiene), falla
+        self.aperturas = 0
+
+    def abierto(self, base):
+        return self.esta_abierto
+
+    def ejecutable(self):
+        return "ollama.exe" if self.instalado else None
+
+    def abrir(self, base):
+        self.aperturas += 1
+        self.esta_abierto = self.arranca
+        return self.arranca
+
+    def modelos(self, base):
+        return set(self.lista)
+
+    def descargar(self, base, modelo):
+        if self.falla:
+            raise RuntimeError(self.falla)
+        yield "pulling manifest", None
+        yield "downloading", 50
+        self.lista.add(modelo)
+        yield "success", 100
+
+
+def preparar():
+    """(None, '') si queda listo; si no, (tipo de aviso, texto) como lo veria Claude."""
+    try:
+        preparar_de_verdad()
+        return None, ""
+    except s.ErrorLector as e:
+        return s._fallo(e).split(":")[0], str(e)
+
+
+def esperar_descarga():
+    for _ in range(100):
+        if s._descarga.get("terminada"):
+            return
+        time.sleep(0.05)
+
+
+import time  # noqa: E402
+s.ollama_local = simulado = OllamaSimulado()
+espera("Ollama cerrado pero instalado: lo abre solo y sigue", preparar() == (None, "") and simulado.aperturas == 1,
+       (preparar(), simulado.aperturas))
+s.ollama_local = OllamaSimulado(instalado=False)
+tipo, texto = preparar()
+espera("sin Ollama instalado: ERROR con el enlace de descarga (y el mapa y la busqueda siguen)",
+       tipo == "ERROR" and "ollama.com/download" in texto and "mapa_archivo" in texto, texto)
+s.ollama_local = OllamaSimulado(arranca=False)
+tipo, texto = preparar()
+espera("instalado pero no arranca: ERROR que dice abrirlo a mano", tipo == "ERROR" and "no ha arrancado" in texto, texto)
+s.ollama_local = simulado = OllamaSimulado(abierto=True, tiene=())
+s._descarga.clear()
+tipo, texto = preparar()
+espera("falta el modelo: lo descarga en segundo plano y avisa con ESPERA (no es un fallo)",
+       tipo == "ESPERA" and "descargando" in texto and "qwen2.5-coder:3b" in texto, (tipo, texto))
+esperar_descarga()
+espera("al acabar la descarga, la siguiente llamada ya funciona", preparar() == (None, ""), preparar())
+s.ollama_local = fallido = OllamaSimulado(abierto=True, tiene=(), falla="sin conexion")
+s._descarga.clear()
+preparar()
+esperar_descarga()
+tipo, texto = preparar()
+fallido.falla = None  # vuelve la conexion
+reintento = preparar()[0]
+espera("si la descarga falla: ERROR con el motivo, y la siguiente llamada lo reintenta",
+       tipo == "ERROR" and "sin conexion" in texto and reintento == "ESPERA", (tipo, texto, reintento))
+s._preparar = preparar_de_verdad
+s.ollama_local = OllamaSimulado(abierto=True, tiene=())
+s._descarga.clear()
+r = s.localizar_en_archivo(api, "algo")
+espera("lo que ve Claude mientras se descarga: 'ESPERA: ...'", r.startswith("ESPERA: LectorLocal esta descargando"), r)
+
+print(f"\nRESULTADO: {ok} OK, {ko} fallos")
+sys.exit(1 if ko else 0)
