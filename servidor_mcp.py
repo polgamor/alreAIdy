@@ -16,10 +16,14 @@ Puesta en marcha:
   3. Registrarlo en Claude Code para todos los proyectos:
        claude mcp add lectorlocal --scope user -- python <carpeta>/servidor_mcp.py
 
-Ajustes opcionales (variables de entorno):
-  LECTOR_MODELO    modelo de Ollama (qwen2.5-coder:7b)
-  LECTOR_NUM_CTX   ventana del modelo, en tokens (8192)
-  LECTOR_PARALELO  bloques que se leen a la vez (4)
+  4. Analizar la grafica:  .venv\\Scripts\\python.exe analizar_grafica.py
+
+Modelo y ajustes: en proyecto.yaml, seccion 'lector' (se lee en cada llamada).
+'auto' usa lo que analizar_grafica.py recomienda para tu tarjeta. Las variables
+de entorno, si las pones, mandan sobre el YAML:
+  LECTOR_MODELO    modelo de Ollama
+  LECTOR_NUM_CTX   ventana del modelo, en tokens
+  LECTOR_PARALELO  bloques que se leen a la vez
   LECTOR_OLLAMA    direccion de Ollama (http://localhost:11434)
   LECTOR_TIMEOUT   segundos maximos por llamada a Ollama (600)
 """
@@ -43,12 +47,14 @@ except ImportError:  # SDK 1.x: la misma clase se llamaba FastMCP
 mcp = MCPServer("LectorLocal")
 
 OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://localhost:11434").rstrip("/")
-MODELO = os.environ.get("LECTOR_MODELO", "qwen2.5-coder:7b")
+TIMEOUT = int(os.environ.get("LECTOR_TIMEOUT", "600"))
+# Modelo, ventana y bloques a la vez: salen de proyecto.yaml en cada llamada (ver
+# _aplicar_ajustes). Estos valores son para cuando no hay nada: una grafica de 8 GB.
+MODELO = "qwen2.5-coder:7b"
 # 8192 es el techo medido en una GPU de 8 GB con un modelo de 7-8B en Q4: a
 # 16384 se partia entre CPU y GPU y la escritura caia de 53 a 33 tok/s.
-NUM_CTX = int(os.environ.get("LECTOR_NUM_CTX", "8192"))
-PARALELO = max(1, int(os.environ.get("LECTOR_PARALELO", "4")))  # medido: 1,8x frente a uno a uno
-TIMEOUT = int(os.environ.get("LECTOR_TIMEOUT", "600"))
+NUM_CTX = 8192
+PARALELO = 2  # medido: 4 a la vez iba 1,8x mas rapido que uno a uno; 2 deja la grafica mas libre
 
 # Topes de escritura. Escribir es unas 50 veces mas lento que leer: las notas de
 # cada bloque van cortas y solo la respuesta final lleva tope largo (con el tope
@@ -560,6 +566,51 @@ def _cabecera(nombre: str, lenguaje: str, ini: int, fin: int, total: int) -> str
 
 # ---------------------------------------------------------------- Ollama
 
+try:
+    from analizar_grafica import FICHA, leer_seccion  # en la misma carpeta
+except ImportError:  # sin el script: solo variables de entorno y los valores de arriba
+    FICHA, leer_seccion = None, lambda ruta: {}
+_grafica_analizada = False
+
+
+def _entero(valor, defecto: int) -> int:
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return defecto
+
+
+def _aplicar_ajustes() -> None:
+    """Modelo, ventana y bloques a la vez para esta llamada. Manda la variable de
+    entorno (LECTOR_MODELO...); si no hay, lo que diga proyecto.yaml y, con 'auto',
+    lo recomendado para la grafica. Recien instalado, sin recomendacion aun, se
+    analiza la grafica una vez y se guarda."""
+    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, _grafica_analizada
+    seccion = leer_seccion(FICHA) if FICHA else {}
+    if FICHA and not isinstance(seccion.get("recomendado"), dict) and not _grafica_analizada:
+        _grafica_analizada = True
+        try:
+            import analizar_grafica
+            analizar_grafica.analizar(guardar=True, mostrar=False, ruta=FICHA)
+            seccion = leer_seccion(FICHA)
+        except Exception:  # sin nvidia-smi, sin permiso para escribir...: se sigue con lo que haya
+            pass
+    recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
+
+    def elegir(variable, clave, defecto):
+        if os.environ.get(variable):
+            return os.environ[variable]
+        valor = seccion.get(clave)
+        if valor not in (None, "", "auto") and not isinstance(valor, dict):
+            return valor
+        return recomendado.get(clave) or defecto
+
+    MODELO = str(elegir("LECTOR_MODELO", "modelo", "qwen2.5-coder:7b"))
+    NUM_CTX = max(2048, _entero(elegir("LECTOR_NUM_CTX", "num_ctx", 8192), 8192))
+    PARALELO = max(1, _entero(elegir("LECTOR_PARALELO", "paralelo", 2), 2))
+    CHARS_POR_BLOQUE = max(4000, (NUM_CTX - NUM_PREDICT_FINAL - 512) * 2)
+
+
 def _post(ruta: str, datos: dict) -> dict:
     peticion = urllib.request.Request(
         OLLAMA + ruta, data=json.dumps(datos).encode("utf-8"), method="POST",
@@ -766,6 +817,7 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:
     """
     try:
         inicio = time.time()
+        _aplicar_ajustes()
         ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre = _lenguaje(ruta), os.path.basename(ruta)
         try:
@@ -893,6 +945,7 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
         inicio = time.time()
         if not pregunta.strip():
             return "ERROR: falta la pregunta"
+        _aplicar_ajustes()
         ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre, total = _lenguaje(ruta), os.path.basename(ruta), len(lineas)
         bloques = _bloques(lineas)
