@@ -1,40 +1,46 @@
 from mcp.server.mcpserver import MCPServer
 import urllib.request
 import urllib.error
+import bisect
 import json
 import os
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 mcp = MCPServer("LectorLocal")
 
 URL_OLLAMA = "http://localhost:11434/api/generate"
-# Dos modelos: el troceo son decenas de resumenes sencillos y se lleva casi
-# todo el tiempo, asi que va con el 3B. La fusion final es una sola llamada
-# donde si importa la calidad, y va con el 8B.
-MODELO_MAP = "llama3.2:3b"
+# El 8B tambien en la lectura. Con el 3B el troceo iba 1,7x mas rapido, pero en
+# una prueba real (pregunta de las arrugas, 10 activos correctos) se dejaba la
+# mitad: lo que tiene que ser bueno es la lectura, no solo la fusion.
+MODELO_MAP = "llama3.1"
 MODELO_REDUCE = "llama3.1"
 # NUM_CTX 8192 es el techo de una GPU de 8 GB con un modelo 8B Q4: medido, a
 # 16384 se parte 16% CPU / 84% GPU y la escritura cae de 53 a 33 tok/s.
 NUM_CTX = 8192            # ventana explicita; sin esto Ollama usa 4096
 CHARS_POR_BLOQUE = 12000  # ~3500 tokens, holgado dentro de NUM_CTX
+MAX_FRASE = 400           # los PDF pegan titulares sin punto: se parten aqui
 # Tope de generacion. Escribir es ~50x mas lento que leer, asi que los
 # resumenes parciales van cortos: luego se fusionan igual. La respuesta final
 # NO puede ir con ese tope o se corta a media frase (paso: se perdia justo el
 # riesgo principal de un informe).
 NUM_PREDICT_PARCIAL = 120
+NUM_PREDICT_SELECCION = 400   # lista de numeros de frase: holgado para no perder ninguno
 NUM_PREDICT_FINAL = 1024
+# Tope de lo que extraer_evidencias devuelve al orquestador (~21k tokens). Si
+# se supera, el filtro es demasiado amplio y se avisa en vez de desbordar. La
+# prueba de las arrugas sin modelo devuelve ~66.000 chars: cabe.
+MAX_CHARS_EVIDENCIAS = 80000
 PARALELO = 4              # bloques a la vez; medido 1,8x frente a secuencial
 TIMEOUT = 600
 
+# Cabecera de documento en los volcados: "=== carpeta / archivo.pdf ===".
+CABECERA = re.compile(r"(?m)^(===.*===)[ \t]*$")
+
 
 def _prompt(instruccion: str, texto: str) -> str:
-    """Monta el prompt con la instruccion AL FINAL.
-
-    Si Ollama tuviera que truncar, descarta el principio del prompt y conserva
-    el final. Poniendo la instruccion al final sobrevive siempre.
-    """
     return (
         f"{texto}\n\n"
         f"---\n"
@@ -47,18 +53,17 @@ def _llamar_ollama(
     prompt: str,
     modelo: str = MODELO_REDUCE,
     final: bool = False,
+    num_predict: int = None,
 ) -> str:
-    """Una llamada a Ollama con ventana explicita y deteccion de truncado.
-
-    final=True marca la respuesta que vera el usuario: lleva tope largo y, si
-    aun asi se corta, lo dice en vez de devolver media respuesta en silencio.
-    """
-    num_predict = NUM_PREDICT_FINAL if final else NUM_PREDICT_PARCIAL
+    if num_predict is None:
+        num_predict = NUM_PREDICT_FINAL if final else NUM_PREDICT_PARCIAL
     datos = {
         "model": modelo,
         "prompt": prompt,
         "stream": False,
-        "options": {"num_ctx": NUM_CTX, "num_predict": num_predict},
+        # temperature 0: con la de por defecto (0,8) la misma frase se marcaba
+        # unas veces si y otras no; el resultado cambiaba de una pasada a otra.
+        "options": {"num_ctx": NUM_CTX, "num_predict": num_predict, "temperature": 0},
     }
     peticion = urllib.request.Request(
         URL_OLLAMA,
@@ -99,12 +104,6 @@ def _llamar_ollama(
 
 
 def _descargar(modelo: str) -> None:
-    """Saca un modelo de la VRAM.
-
-    El 3B (2 GB) y el 8B (5,8 GB) suman 7,8 GB y la tarjeta tiene 8,1 GB: si
-    Ollama mantuviera los dos cargados desbordaria a CPU justo en la fusion
-    final. Con keep_alive=0 liberamos el 3B al acabar el troceo.
-    """
     datos = {"model": modelo, "prompt": "", "keep_alive": 0}
     peticion = urllib.request.Request(
         URL_OLLAMA,
@@ -119,26 +118,70 @@ def _descargar(modelo: str) -> None:
         pass  # si falla, Ollama acabara reciclandolo por su cuenta
 
 
-def _trocear(texto: str) -> list:
-    """Parte el texto en bloques que quepan de sobra en la ventana."""
+def _documentos(texto: str, nombre: str) -> list:
+    partes = CABECERA.split(texto)
+    docs = []
+    if partes[0].strip():
+        docs.append((f"=== {nombre} ===", partes[0]))
+    for i in range(1, len(partes), 2):
+        docs.append((partes[i].strip(), partes[i + 1] if i + 1 < len(partes) else ""))
+    return [(cabecera, contenido) for cabecera, contenido in docs if contenido.strip()]
+
+
+def _frases(texto: str) -> list:
+    frases = []
+    for frase in re.split(r"(?<=[.!?])\s+", texto.strip()):
+        while len(frase) > MAX_FRASE:
+            corte = frase.rfind(" ", 0, MAX_FRASE)
+            if corte <= 0:
+                corte = MAX_FRASE
+            frases.append(frase[:corte])
+            frase = frase[corte:].lstrip()
+        if frase.strip():
+            frases.append(frase.strip())
+    return frases
+
+
+def _bloques(texto: str, nombre: str) -> list:
     bloques = []
-    actual = ""
-    for parrafo in texto.split("\n\n"):
-        # un parrafo mas grande que un bloque se parte a lo bruto
-        while len(parrafo) > CHARS_POR_BLOQUE:
-            if actual:
-                bloques.append(actual)
-                actual = ""
-            bloques.append(parrafo[:CHARS_POR_BLOQUE])
-            parrafo = parrafo[CHARS_POR_BLOQUE:]
-        if actual and len(actual) + len(parrafo) + 2 > CHARS_POR_BLOQUE:
-            bloques.append(actual)
-            actual = parrafo
-        else:
-            actual = f"{actual}\n\n{parrafo}" if actual else parrafo
-    if actual:
-        bloques.append(actual)
+    for cabecera, contenido in _documentos(texto, nombre):
+        actual, largo = [], 0
+        for frase in _frases(contenido):
+            if actual and largo + len(frase) + 1 > CHARS_POR_BLOQUE:
+                bloques.append((cabecera, actual))
+                actual, largo = [], 0
+            actual.append(frase)
+            largo += len(frase) + 1
+        if actual:
+            bloques.append((cabecera, actual))
     return bloques
+
+
+def _texto(bloque: tuple) -> str:
+    cabecera, frases = bloque
+    return f"{cabecera}\n{' '.join(frases)}"
+
+
+def _numeros_elegidos(respuesta: str) -> list:
+    etiquetas = re.findall(r"(?m)^\s*\[(\d+)\]", respuesta)
+    if etiquetas:
+        return sorted({int(n) for n in etiquetas})
+    lineas = respuesta.strip().splitlines()
+    return sorted({int(n) for n in re.findall(r"\d+", lineas[0])}) if lineas else []
+
+
+def _empaquetar(partes: list) -> list:
+    """Agrupa textos cortos en trozos de hasta CHARS_POR_BLOQUE, sin partirlos."""
+    trozos, actual = [], ""
+    for parte in partes:
+        if actual and len(actual) + len(parte) + 2 > CHARS_POR_BLOQUE:
+            trozos.append(actual)
+            actual = parte
+        else:
+            actual = f"{actual}\n\n{parte}" if actual else parte
+    if actual:
+        trozos.append(actual)
+    return trozos
 
 
 @mcp.tool()
@@ -146,26 +189,6 @@ def procesar_archivo_pesado(
     ruta: str,
     instruccion: str = "Extrae las ideas principales",
 ) -> str:
-    """Lee un archivo grande con la IA local para AHORRAR TOKENS.
-
-    Solo viaja la ruta, nunca el contenido: el archivo no pasa por el contexto
-    del orquestador. Un archivo de 550 KB cuesta ~20 tokens en vez de ~138.000.
-    A cambio tarda minutos de GPU en vez de segundos.
-
-    USALA PARA tareas semanticas, donde hace falta comprender el texto:
-      - resumir un documento largo
-      - clasificarlo o etiquetarlo
-      - extraer los temas o las ideas principales
-      - responder "de que trata esto"
-
-    NO LA USES para busquedas exactas (una palabra, un patron, contar
-    apariciones, detectar mayusculas): para eso esta buscar_en_archivo, que es
-    exacta, instantanea y tambien gratis en tokens. Un LLM no escanea texto y
-    falla en esas tareas; esta comprobado en este proyecto.
-
-    Criterio rapido: si la pregunta se puede escribir como una expresion
-    regular, usa buscar_en_archivo. Si hace falta entender, usa esta.
-    """
     if not os.path.isfile(ruta):
         return f"ERROR: no existe el archivo {ruta}"
 
@@ -174,12 +197,14 @@ def procesar_archivo_pesado(
     if not texto.strip():
         return f"ERROR: el archivo {ruta} esta vacio"
 
-    bloques = _trocear(texto)
+    bloques = _bloques(texto, os.path.basename(ruta))
 
     # Un solo bloque: no hay nada que fusionar. Una llamada directa al 8B con
     # tope largo, que es la respuesta que vera el usuario.
     if len(bloques) == 1:
-        respuesta = _llamar_ollama(_prompt(instruccion, texto), MODELO_REDUCE, final=True)
+        respuesta = _llamar_ollama(
+            _prompt(instruccion, _texto(bloques[0])), MODELO_REDUCE, final=True
+        )
         return (
             f"[{len(texto)} chars | 1 bloque | num_ctx={NUM_CTX} | "
             f"modelo={MODELO_REDUCE}]\n\n{respuesta}"
@@ -190,32 +215,39 @@ def procesar_archivo_pesado(
     # es la generacion; lanzar bloques en paralelo la solapa.
     def _uno(par):
         i, bloque = par
-        return _llamar_ollama(
-            _prompt(f"{instruccion} (bloque {i} de {len(bloques)})", bloque),
+        parcial = _llamar_ollama(
+            _prompt(f"{instruccion} (bloque {i} de {len(bloques)})", _texto(bloque)),
             MODELO_MAP,
         )
+        # cada resumen parcial viaja con el nombre de su documento hasta la fusion
+        return f"{bloque[0]}\n{parcial}"
 
     with ThreadPoolExecutor(max_workers=PARALELO) as pool:
         parciales = list(pool.map(_uno, enumerate(bloques, 1)))
 
-    # liberamos la VRAM del 3B antes de que entre el 8B a fusionar
-    _descargar(MODELO_MAP)
+    # si la lectura uso otro modelo, liberamos su VRAM antes de fusionar
+    if MODELO_MAP != MODELO_REDUCE:
+        _descargar(MODELO_MAP)
 
     # reduce: fusionar los parciales, en varias pasadas si no caben de una
-    resumen = "\n\n".join(parciales)
-    while len(resumen) > CHARS_POR_BLOQUE:
+    while sum(len(p) + 2 for p in parciales) > CHARS_POR_BLOQUE:
+        trozos = _empaquetar(parciales)
+        if len(trozos) >= len(parciales):
+            break  # no se puede agrupar mas; evita un bucle infinito
         with ThreadPoolExecutor(max_workers=PARALELO) as pool:
-            resumen = "\n\n".join(
+            parciales = list(
                 pool.map(
                     lambda t: _llamar_ollama(
                         _prompt(
-                            "Fusiona estos resumenes parciales en uno solo, sin repetir",
+                            "Fusiona estos resumenes parciales en uno solo, sin "
+                            "repetir y conservando de que documento sale cada dato",
                             t,
                         )
                     ),
-                    _trocear(resumen),
+                    trozos,
                 )
             )
+    resumen = "\n\n".join(parciales)
     # fusion final: la unica respuesta que ve el usuario, con tope largo
     resumen = _llamar_ollama(
         _prompt(
@@ -238,19 +270,96 @@ def procesar_texto_pesado(
     texto: str,
     instruccion: str = "Extrae las ideas principales",
 ) -> str:
-    """Procesa texto corto pegado en linea, con la IA local.
-
-    OJO: este texto SI pasa por el contexto del orquestador, asi que aqui no
-    hay ahorro de tokens. Uselo solo para fragmentos que ya tienes a mano.
-    Si el contenido esta en un archivo, usa procesar_archivo_pesado (semantico)
-    o buscar_en_archivo (exacto): esas dos si ahorran tokens.
-    """
-    if len(_trocear(texto)) > 1:
+    if len(_bloques(texto, "texto")) > 1:
         return (
             "ERROR: el texto no cabe en un bloque. Guardalo en un archivo y usa "
             "procesar_archivo_pesado(ruta), que no gasta tokens del orquestador."
         )
     return _llamar_ollama(_prompt(instruccion, texto), MODELO_REDUCE, final=True)
+
+
+@mcp.tool()
+def extraer_evidencias(
+    ruta: str,
+    pregunta: str,
+    filtro: str,
+    usar_modelo: bool = True,
+) -> str:
+    if not os.path.isfile(ruta):
+        return f"ERROR: no existe el archivo {ruta}"
+    try:
+        regex = re.compile(filtro, re.IGNORECASE)
+    except re.error as e:
+        return f"ERROR: filtro invalido ({e})"
+    with open(ruta, encoding="utf-8", errors="replace") as f:
+        texto = f.read()
+    if not texto.strip():
+        return f"ERROR: el archivo {ruta} esta vacio"
+
+    inicio = time.time()
+    bloques = _bloques(texto, os.path.basename(ruta))
+    candidatos = [(c, [f for f in fs if regex.search(f)]) for c, fs in bloques]
+    candidatos = [(c, fs) for c, fs in candidatos if fs]
+    n_candidatas = sum(len(fs) for _, fs in candidatos)
+    if not candidatos:
+        return (
+            f"0 frases cumplen el filtro {filtro!r} en {ruta}. Eso NO significa que "
+            "el archivo no lo diga: amplia el filtro con sinonimos y traducciones."
+        )
+
+    def _juzgar(par):
+        cabecera, frases = par
+        numeradas = "\n".join(f"[{n}] {frase}" for n, frase in enumerate(frases, 1))
+        instruccion = (
+            f"Pregunta: {pregunta}\n"
+        )
+        respuesta = _llamar_ollama(
+            _prompt(instruccion, f"{cabecera}\n{numeradas}"),
+            MODELO_MAP,
+            num_predict=NUM_PREDICT_SELECCION,
+        )
+        numeros = _numeros_elegidos(respuesta)
+        return cabecera, [frases[n - 1] for n in numeros if 1 <= n <= len(frases)]
+
+    if usar_modelo:
+        with ThreadPoolExecutor(max_workers=PARALELO) as pool:
+            seleccion = list(pool.map(_juzgar, candidatos))
+    else:
+        seleccion = candidatos
+
+    # agrupar por documento, en orden de aparicion y sin repetir frases
+    por_doc = {}
+    for cabecera, frases in seleccion:
+        lista = por_doc.setdefault(cabecera, [])
+        lista.extend(f for f in frases if f not in lista)
+    por_doc = {c: fs for c, fs in por_doc.items() if fs}
+
+    n_frases = sum(len(fs) for fs in por_doc.values())
+    resumen = (
+        f"[{n_frases} frases de {len(por_doc)} documentos | {n_candidatas} candidatas "
+        f"por filtro en {len({c for c, _ in candidatos})} documentos | "
+        f"modelo={MODELO_MAP if usar_modelo else 'ninguno, solo filtro'} | "
+        f"{time.time() - inicio:.0f} s | "
+        f"frases literales, ninguna generada]"
+    )
+    if not por_doc:
+        return (
+            resumen + "\n\nEl modelo no considero que ninguna candidata tuviera "
+            "relacion. Repite con usar_modelo=False para verlas todas."
+        )
+
+    secciones, usados = [], 0
+    for cabecera, frases in por_doc.items():
+        seccion = cabecera + "\n" + "\n".join(f"- {f}" for f in frases)
+        if usados + len(seccion) > MAX_CHARS_EVIDENCIAS:
+            secciones.append(
+                f"[AVISO: resultado cortado en {MAX_CHARS_EVIDENCIAS} caracteres; faltan "
+                f"{len(por_doc) - len(secciones)} documentos. Haz el filtro mas concreto.]"
+            )
+            break
+        secciones.append(seccion)
+        usados += len(seccion)
+    return resumen + "\n\n" + "\n\n".join(secciones)
 
 
 @mcp.tool()
@@ -261,24 +370,6 @@ def buscar_en_archivo(
     contexto: int = 60,
     max_resultados: int = 50,
 ) -> str:
-    """Busca un patron exacto (expresion regular) dentro de un archivo grande.
-
-    SIN IA: exacta, instantanea y sin coste de tokens. EMPIEZA SIEMPRE POR AQUI
-    para cualquier tarea simbolica, es decir, todo lo que se pueda expresar como
-    un patron de caracteres:
-      - encontrar una palabra, un nombre, un ID, un email, una fecha
-      - contar apariciones
-      - localizar mayusculas, acentos o caracteres raros
-      - comprobar si algo esta o no esta en el archivo
-
-    NO uses procesar_archivo_pesado para nada de lo anterior: un LLM no escanea
-    el texto caracter a caracter y falla en estas busquedas. Medido en este
-    proyecto: con un fragmento de 200 caracteres que contenia una sola palabra
-    en mayusculas, tanto el modelo 3B como el 8B respondieron que no habia
-    ninguna. Esta herramienta la encuentra en milisegundos.
-
-    Devuelve el numero de coincidencias y cada una con su linea y su contexto.
-    """
     if not os.path.isfile(ruta):
         return f"ERROR: no existe el archivo {ruta}"
 
@@ -294,13 +385,19 @@ def buscar_en_archivo(
     if not coincidencias:
         return f"0 coincidencias de {patron!r} en {ruta}"
 
+    # posicion de cada cabecera "=== ... ===" para saber de que documento es cada coincidencia
+    cabeceras = [(c.start(), c.group(1).strip()) for c in CABECERA.finditer(texto)]
+    posiciones = [pos for pos, _ in cabeceras]
+
     lineas = []
     for m in coincidencias[:max_resultados]:
         n_linea = texto.count("\n", 0, m.start()) + 1
         ini = max(0, m.start() - contexto)
         fin = min(len(texto), m.end() + contexto)
         trozo = texto[ini:fin].replace("\n", " ")
-        lineas.append(f"  linea {n_linea}: ...{trozo}...")
+        i = bisect.bisect_right(posiciones, m.start()) - 1
+        documento = f" {cabeceras[i][1]}" if i >= 0 else ""
+        lineas.append(f"  linea {n_linea}{documento}: ...{trozo}...")
 
     cabecera = f"{len(coincidencias)} coincidencias de {patron!r} en {ruta}"
     if len(coincidencias) > max_resultados:
@@ -309,9 +406,6 @@ def buscar_en_archivo(
 
 
 if __name__ == "__main__":
-    # Lanzado a mano se queda esperando JSON-RPC por stdin: es lo normal, quien
-    # debe arrancarlo es el cliente MCP. Capturamos Ctrl+C para no escupir un
-    # traceback de 40 lineas que parece un fallo y no lo es.
     try:
         mcp.run()
     except KeyboardInterrupt:
