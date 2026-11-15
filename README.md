@@ -38,3 +38,7 @@ Los ajustes están en la sección `lector` de `lector.yaml`, o de `proyecto.yaml
 | `preguntar_a_archivo` | Responde preguntas sobre el archivo, citando las líneas | Sí |
 
 Lee archivos de texto de hasta 50 MB: código, JSON, YAML, Markdown, logs, CSV… Los PDF o Word hay que pasarlos antes a texto.
+
+## Licencia
+
+MIT: puedes usarlo, cambiarlo y compartirlo, manteniendo el aviso de copyright. Ver [LICENSE](LICENSE).
