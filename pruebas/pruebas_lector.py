@@ -258,6 +258,51 @@ espera("si el ideal no esta descargado, usa el mejor que si tienes y dice cual d
 r = g.recomendar(nvidia(8.0, 0.2), set())
 espera("si no tiene ninguno, recomienda el ideal y dice que no esta", r["modelo"] == "qwen2.5-coder:7b" and not r["instalado"], r)
 
+print("\n== Graficas que no son NVIDIA (o NVIDIA sin nvidia-smi): lo que dice Windows")
+adaptador = lambda nombre, fabricante, gb: {"nombre": nombre, "fabricante": fabricante, "bytes": int(gb * 2**30)}
+for caso, adaptadores, tipo, vram in [
+    ("portatil como este, Intel UHD + RTX 5050, sin nvidia-smi: la RTX",
+     [adaptador("Intel(R) UHD Graphics", "intel", 2.0), adaptador("NVIDIA GeForce RTX 5050 Laptop GPU", "nvidia", 7.96)],
+     "nvidia", 7.96),
+    ("AMD RX 7800 XT con la integrada del Ryzen: la RX",
+     [adaptador("AMD Radeon(TM) Graphics", "amd", 0.5), adaptador("AMD Radeon RX 7800 XT", "amd", 16.0)], "amd", 16.0),
+    ("AMD Radeon RX 6600M de portatil", [adaptador("AMD Radeon RX 6600M", "amd", 8.0)], "amd", 8.0),
+    ("AMD Radeon PRO W7600", [adaptador("AMD Radeon PRO W7600", "amd", 8.0)], "amd", 8.0),
+    ("Intel Arc B580", [adaptador("Intel(R) Arc(TM) B580 Graphics", "intel", 12.0)], "intel", 12.0),
+    ("Intel Arc A770 con la integrada Intel UHD: la Arc",
+     [adaptador("Intel(R) UHD Graphics 770", "intel", 2.0), adaptador("Intel(R) Arc(TM) A770 Graphics", "intel", 16.0)],
+     "intel", 16.0),
+    ("solo la integrada Radeon 780M, aunque tenga 4 GB reservados", [adaptador("AMD Radeon 780M Graphics", "amd", 4.0)],
+     "integrada", 0.0),
+    ("Radeon RX Vega 10 es la integrada de un Ryzen", [adaptador("AMD Radeon(TM) RX Vega 10 Graphics", "amd", 2.0)],
+     "integrada", 0.0),
+    ("Intel Arc Graphics (sin modelo) es la integrada de un portatil", [adaptador("Intel(R) Arc(TM) Graphics", "intel", 0.1)],
+     "integrada", 0.0),
+    ("Intel Arc 140V es integrada", [adaptador("Intel(R) Arc(TM) 140V GPU (16GB)", "intel", 0.1)], "integrada", 0.0),
+    ("una de otro fabricante (maquina virtual)", [adaptador("VMware SVGA 3D", "", 0.1)], "otra", 0.0),
+    ("ninguna", [], "ninguna", 0.0),
+]:
+    e = g.elegir_grafica(adaptadores)
+    espera(f"{caso} -> {tipo}", e["tipo"] == tipo and abs(e["vram_gb"] - vram) < 0.01 and e["medido"] is False, e)
+amd = {"nombre": "AMD Radeon RX 6600M", "vram_gb": 8.0, "en_uso_gb": 0.0, "tipo": "amd", "medido": False}
+r = g.recomendar(amd, todos)
+espera("AMD de 8 GB -> el mismo modelo que una NVIDIA de 8 GB, y dice que va con Vulkan y que el uso no se mide",
+       (r["modelo"], r["paralelo"]) == ("qwen2.5-coder:7b", 2) and r["uso_estimado_gb"] <= 8.0 - 1.5
+       and "Vulkan" in r["motivo"] and "no se puede medir" in r["motivo"], r)
+r = g.recomendar(dict(amd, nombre="AMD Radeon RX 550", vram_gb=2.0), todos)
+espera("una dedicada sin sitio (2 GB) -> por la CPU, y lo dice", r["paralelo"] == 1 and "no tiene sitio" in r["motivo"]
+       and "CPU" in r["motivo"], r)
+r = g.recomendar({"nombre": "AMD Radeon 780M Graphics", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "integrada"}, todos)
+espera("solo integrada -> por la CPU, y dice que es integrada", r["modelo"] == "qwen2.5-coder:1.5b"
+       and "integrada" in r["motivo"] and "CPU" in r["motivo"], r)
+real = g.detectar_grafica()
+if os.name == "nt" and real["tipo"] == "nvidia" and real.get("medido", True):
+    windows = g.elegir_grafica(g._adaptadores_windows())
+    espera(f"en este PC, Windows ve la misma grafica que nvidia-smi ({real['nombre']}, {real['vram_gb']:.1f} GB)",
+           windows["nombre"] == real["nombre"] and abs(windows["vram_gb"] - real["vram_gb"]) < 0.25, windows)
+else:
+    print("  (este PC no tiene NVIDIA con nvidia-smi: no hay con que comparar lo que dice Windows)")
+
 base = 'nombre: "X"\nestado: desarrollo       # idea | desarrollo\ndescripcion: "algo"\nrepositorio: ""\n'
 grafica = nvidia(8.0, 0.2)
 for salto in ("\n", "\r\n"):

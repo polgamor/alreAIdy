@@ -6,6 +6,8 @@ Windows, VS Code y el navegador, para que todo siga fluido mientras trabajas.
 
 No hace falta ejecutarlo a mano: lo hace instalar.py y, despues, el servidor, que lo
 repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
+Reconoce graficas NVIDIA, AMD e Intel. Las integradas usan la memoria del PC: con ellas
+la IA va por la CPU.
 Los ajustes van en proyecto.yaml si la carpeta tiene ficha de Agentic OS, y si no
 en lector.yaml (se crea solo). No toca tu eleccion: si pones un modelo en vez de
 'auto', se respeta.
@@ -44,7 +46,7 @@ MODELOS = [
     ("qwen2.5-coder:1.5b", 1.0, 28),
 ]
 VENTANA = 8192        # tokens por llamada: los bloques de LectorLocal caben de sobra
-FIJO_GB = 0.8         # lo que usa Ollama ademas de pesos y cache (CUDA, calculos)
+FIJO_GB = 0.8         # lo que usa Ollama ademas de pesos y cache (CUDA, calculos); medido con NVIDIA
 RESERVA_MIN_GB = 1.5  # para Windows, VS Code y el navegador, aunque ahora no usen la grafica
 
 INICIO = "# >>> LectorLocal: el modelo de IA. El servidor lo lee en cada llamada: lo que cambies vale desde la siguiente."
@@ -62,8 +64,108 @@ def _vram_de_ollama() -> float:
         return 0.0
 
 
+# Las que Ollama puede usar: NVIDIA con CUDA; AMD e Intel con Vulkan, que Ollama trae activado
+# en Windows (y algunas AMD, ademas, con ROCm). Las integradas usan la memoria del PC y Ollama
+# avisa de que con Vulkan pueden ir inestables: con ellas la IA va por la CPU.
+DEDICADAS = ("nvidia", "amd", "intel")
+FABRICANTES = {"10de": "nvidia", "1002": "amd", "8086": "intel"}  # el VEN_ de Windows
+# Por el nombre, porque Windows no dice si una grafica es integrada. AMD: las RX y las PRO W son
+# dedicadas; las integradas se llaman "Radeon Graphics", "Radeon 780M", "RX Vega 10"... Intel:
+# las Arc con modelo (A770, B580) o Pro son dedicadas; "Arc Graphics" y "Arc 140V" son integradas.
+_AMD_DEDICADA = re.compile(r"\bRX\s?\d|\bPRO\s?WX?\s?\d|Radeon\s?VII|FirePro|Instinct", re.I)
+_INTEL_DEDICADA = re.compile(r"\bArc\b.*\b(?:[AB]\d{3}|Pro)\b", re.I)
+
+
+def _memoria_registro() -> dict:
+    """La memoria dedicada de cada grafica segun el registro de Windows: {nombre: bytes}. Es la
+    buena: Win32_VideoController la da en 32 bits y no pasa de 4 GB."""
+    import winreg
+    clase = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    memoria = {}
+    try:
+        raiz = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, clase)
+    except OSError:
+        return memoria
+    with raiz:
+        for i in range(1000):
+            try:
+                sub = winreg.EnumKey(raiz, i)
+            except OSError:
+                break
+            if not sub.isdigit():  # 'Configuration', 'Properties': no son graficas
+                continue
+            try:
+                with winreg.OpenKey(raiz, sub) as clave:
+                    nombre = winreg.QueryValueEx(clave, "DriverDesc")[0]
+                    valor = None
+                    for campo in ("HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize"):
+                        try:
+                            valor = winreg.QueryValueEx(clave, campo)[0]
+                            break
+                        except OSError:
+                            pass
+            except OSError:
+                continue
+            if isinstance(valor, bytes):  # algunos drivers la guardan como bytes
+                valor = int.from_bytes(valor[:8], "little")
+            if isinstance(valor, int) and valor > 0:
+                memoria[nombre] = max(memoria.get(nombre, 0), valor)
+    return memoria
+
+
+def _adaptadores_windows() -> list:
+    """Las graficas que hay ahora en el PC, con su fabricante y su memoria dedicada en bytes (la
+    del registro; si no esta, la de Windows). Las virtuales (escritorio remoto...) no cuentan."""
+    orden = "Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID,AdapterRAM | ConvertTo-Json -Compress"
+    try:
+        salida = subprocess.run(["powershell", "-NoProfile", "-Command", orden], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=30).stdout
+        datos = json.loads(salida) if salida.strip() else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    try:
+        registro = _memoria_registro()
+    except Exception:  # sin permiso para leer el registro: queda la de Windows
+        registro = {}
+    adaptadores = []
+    for dato in [datos] if isinstance(datos, dict) else datos:
+        nombre, pnp = str(dato.get("Name") or "").strip(), str(dato.get("PNPDeviceID") or "")
+        if not nombre or not pnp.upper().startswith("PCI\\"):
+            continue
+        ven = re.search(r"VEN_([0-9A-F]{4})", pnp, re.I)
+        adaptadores.append({"nombre": nombre, "fabricante": FABRICANTES.get(ven.group(1).lower(), "") if ven else "",
+                            "bytes": registro.get(nombre) or int(dato.get("AdapterRAM") or 0)})
+    return adaptadores
+
+
+def _es_dedicada(fabricante: str, nombre: str) -> bool:
+    if fabricante == "nvidia":
+        return True
+    if fabricante == "amd":
+        return _AMD_DEDICADA.search(nombre) is not None
+    if fabricante == "intel":
+        return _INTEL_DEDICADA.search(nombre) is not None
+    return False
+
+
+def elegir_grafica(adaptadores: list) -> dict:
+    """De las graficas del PC, la dedicada con mas memoria. Sin dedicada, 'integrada' si hay una
+    integrada (la IA ira por la CPU). Lo que ya esta en uso no se puede medir: queda en 0 y la
+    reserva minima hace de margen."""
+    dedicadas = [a for a in adaptadores if _es_dedicada(a["fabricante"], a["nombre"])]
+    if dedicadas:
+        elegida = max(dedicadas, key=lambda a: a["bytes"])
+        return {"nombre": elegida["nombre"], "vram_gb": elegida["bytes"] / 2**30, "en_uso_gb": 0.0,
+                "tipo": elegida["fabricante"], "medido": False}
+    nombres = ", ".join(a["nombre"] for a in adaptadores)
+    integrada = any(a["fabricante"] in ("amd", "intel") for a in adaptadores)
+    return {"nombre": nombres or "ninguna", "vram_gb": 0.0, "en_uso_gb": 0.0,
+            "tipo": "integrada" if integrada else ("otra" if nombres else "ninguna"), "medido": False}
+
+
 def detectar_grafica() -> dict:
-    """La grafica NVIDIA con mas memoria (nvidia-smi). Si no hay, el nombre de las que haya."""
+    """La grafica dedicada con mas memoria. NVIDIA, con nvidia-smi, que dice tambien lo que esta
+    en uso. AMD, Intel (y NVIDIA si falta nvidia-smi), con lo que dice Windows."""
     smi = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
     try:
         salida = subprocess.run(
@@ -78,16 +180,9 @@ def detectar_grafica() -> dict:
         grafica["en_uso_gb"] = max(0.0, grafica["en_uso_gb"] - _vram_de_ollama())
         grafica["tipo"] = "nvidia"
         return grafica
-    nombres = []
-    if os.name == "nt":  # de las demas, Windows solo da bien el nombre
-        try:
-            salida = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"],
-                                    capture_output=True, text=True, timeout=30).stdout
-            nombres = [n.strip() for n in salida.splitlines() if n.strip()]
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return {"nombre": ", ".join(nombres) or "ninguna", "vram_gb": 0.0, "en_uso_gb": 0.0,
-            "tipo": "otra" if nombres else "ninguna"}
+    if os.name == "nt":
+        return elegir_grafica(_adaptadores_windows())
+    return {"nombre": "ninguna", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "ninguna"}
 
 
 def modelos_instalados() -> set:
@@ -131,12 +226,18 @@ def recomendar(grafica: dict, instalados: set) -> dict:
                     return nombre, paralelo, uso
         return None
 
-    ideal = mejor(MODELOS) if grafica["tipo"] == "nvidia" and presupuesto > 0 else None
+    ideal = mejor(MODELOS) if grafica["tipo"] in DEDICADAS and presupuesto > 0 else None
     if ideal is None:
         nombre = MODELOS[-1][0]
+        if grafica["tipo"] == "integrada":
+            porque = "Solo hay grafica integrada, que usa la memoria del PC"
+        elif grafica["tipo"] in DEDICADAS:
+            porque = f"La grafica ({_gb(total)} GB) no tiene sitio para la IA"
+        else:
+            porque = "Sin grafica dedicada"
         return {"modelo": nombre, "num_ctx": 4096, "paralelo": 1, "uso_estimado_gb": 0.0,
                 "instalado": nombre in instalados,
-                "motivo": "Sin grafica NVIDIA con sitio: la IA ira por la CPU, lenta. "
+                "motivo": f"{porque}: la IA ira por la CPU, lenta. "
                           "mapa_archivo y buscar_en_archivo no usan IA y van igual de rapido."}
     nombre, paralelo, uso = ideal
     recomendado = {"modelo": nombre, "num_ctx": VENTANA, "paralelo": paralelo, "uso_estimado_gb": round(uso, 1),
@@ -149,6 +250,10 @@ def recomendar(grafica: dict, instalados: set) -> dict:
             uso = alternativa[2]
     recomendado["motivo"] = (f"{_gb(total)} GB de grafica: {_gb(reserva)} GB quedan libres para Windows, VS Code "
                              f"y el navegador, y la IA usa unos {_gb(uso)} GB")
+    notas = (["Ollama la usa con Vulkan"] if grafica["tipo"] in ("amd", "intel") else []) + (
+        ["lo que ya tiene en uso no se puede medir"] if not grafica.get("medido", True) else [])
+    if notas:
+        recomendado["motivo"] += f" ({'; '.join(notas)})"
     return recomendado
 
 
@@ -286,8 +391,9 @@ def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = FICHA, graf
     if guardar:
         guardar_seccion(ruta, leer_seccion(ruta), grafica, recomendado)
     if mostrar:
-        print(f"Grafica: {grafica['nombre']}"
-              + (f" ({_gb(grafica['vram_gb'])} GB; en uso ahora: {_gb(grafica['en_uso_gb'])} GB)" if grafica["vram_gb"] else ""))
+        en_uso = (f"en uso ahora: {_gb(grafica['en_uso_gb'])} GB" if grafica.get("medido", True)
+                  else "lo que esta en uso no se puede medir")
+        print(f"Grafica: {grafica['nombre']}" + (f" ({_gb(grafica['vram_gb'])} GB; {en_uso})" if grafica["vram_gb"] else ""))
         print(f"Recomendado: {recomendado['modelo']}, ventana de {recomendado['num_ctx']} tokens, "
               f"{recomendado['paralelo']} bloque(s) a la vez")
         print(f"Por que: {recomendado['motivo']}")
