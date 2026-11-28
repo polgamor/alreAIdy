@@ -1,11 +1,14 @@
 # Pruebas de LectorLocal sin grafica ni SDK de MCP: un MCP falso (stub/) y un Ollama falso.
 #   .venv\Scripts\python.exe -B pruebas\pruebas_lector.py      (desde la carpeta del proyecto)
-# Usan como ejemplos archivos de un proyecto de ejemplo (carpeta hermana).
+# Usan como ejemplos los archivos inventados de pruebas\ejemplos (una app de prestamos de una
+# biblioteca), dos grandes que se generan al empezar y los del propio LectorLocal.
 import ast
+import atexit
 import http.server
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -16,10 +19,35 @@ sys.path.insert(0, os.path.join(AQUI, "stub"))       # el MCP falso va primero: 
 sys.path.insert(0, LECTOR)
 import servidor_mcp as s  # noqa: E402
 
-WEB = os.path.join(os.path.dirname(LECTOR), "proyecto-de-ejemplo")
-if not os.path.isdir(WEB):
-    sys.exit(f"Faltan los archivos de ejemplo: no existe {WEB}")
+EJEMPLOS = os.path.join(AQUI, "ejemplos")
+if not os.path.isdir(EJEMPLOS):
+    sys.exit(f"Faltan los archivos de ejemplo: no existe {EJEMPLOS}")
+GENERADOS = tempfile.mkdtemp(prefix="lector-ejemplos-")
+atexit.register(shutil.rmtree, GENERADOS, True)
 ok = ko = 0
+
+
+def generar_ejemplos():
+    """Los ejemplos grandes se crean al empezar en vez de guardarlos en el repositorio: un
+    minificado (lineas larguisimas, como un bundle.js) y un JSON de unos cientos de KB."""
+    partes = []
+    for nombre in ("Catalogo.jsx", "prestamos.test.mjs"):
+        with open(os.path.join(EJEMPLOS, nombre), encoding="utf-8") as f:
+            partes += [l for l in f.read().splitlines() if not l.strip().startswith("//")]
+    una = re.sub(r"\s+", " ", " ".join(partes))
+    minificado = os.path.join(GENERADOS, "bundle.min.js")
+    with open(minificado, "w", encoding="utf-8") as f:
+        f.write(f"{una * 4}\n{una * 3}\n//# sourceMappingURL=bundle.min.js.map\n")
+    libros = [{"id": i, "titulo": f"Libro de prueba {i}", "autor": f"Autora {i % 97}", "isbn": f"978-84-{i:06d}",
+               "estado": ("disponible", "prestado", "reservado")[i % 3],
+               "etiquetas": ["novela", "infantil", "historia", "ciencia"][: 1 + i % 4]} for i in range(1, 1501)]
+    datos = os.path.join(GENERADOS, "datos.json")
+    with open(datos, "w", encoding="utf-8") as f:
+        json.dump({"version": 3, "generado": "2026-11-28", "libros": libros}, f, ensure_ascii=False, indent=2)
+    return minificado, datos
+
+
+MINIFICADO, DATOS = generar_ejemplos()
 
 
 def espera(nombre, cond, detalle=""):
@@ -28,21 +56,10 @@ def espera(nombre, cond, detalle=""):
     print(("  OK     " if cond else "  FALLO  ") + nombre + ("" if cond else f"  -> {detalle}"))
 
 
-ARCHIVOS = [
-    os.path.join(WEB, "api.php"),
-    os.path.join(WEB, "pruebas", "api_pruebas.php"),
-    os.path.join(WEB, "funciones.php"),
-    os.path.join(WEB, "src", "Catalogo.jsx"),
-    os.path.join(WEB, "pruebas", "prestamos.mjs"),
-    os.path.join(WEB, "pruebas", "prestamos.test.mjs"),
-    os.path.join(WEB, "estilos.css"),
-    os.path.join(WEB, "package.json"),
-    os.path.join(WEB, "package-lock.json"),
-    os.path.join(WEB, "dist", "bundle.js"),
-    os.path.join(WEB, "NOTAS.md"),
-    os.path.join(WEB, "proyecto.yaml"),
-    os.path.join(WEB, "ayuda.html"),
-    os.path.join(LECTOR, "carga_masiva.txt"),
+ARCHIVOS = [os.path.join(EJEMPLOS, n) for n in sorted(os.listdir(EJEMPLOS))] + [
+    MINIFICADO,
+    DATOS,
+    os.path.join(LECTOR, "carga_masiva.txt"),  # texto de relleno de 0,5 MB; solo en el PC de Pol (si no esta, se salta)
     os.path.join(LECTOR, "servidor_mcp.py"),
     os.path.join(AQUI, "pruebas_lector.py"),
 ]
@@ -75,8 +92,8 @@ for ruta in ARCHIVOS:
     _, lineas, _ = s._leer(ruta)
     lenguaje = s._lenguaje(ruta)
     entradas = s._mapa(lineas, lenguaje)
-    if os.path.basename(ruta) == "bundle.js":
-        espera("bundle.js (minificado): mapa_archivo lo dice y no da un mapa sin sentido",
+    if ruta == MINIFICADO:
+        espera("bundle.min.js (minificado): mapa_archivo lo dice y no da un mapa sin sentido",
                "Parece minificado" in s.mapa_archivo(ruta), s.mapa_archivo(ruta)[:300])
     elif lenguaje in s.LLAVES and lenguaje != "json":
         largas = [e for e in entradas if e.fin > e.ini]
@@ -94,15 +111,20 @@ for ruta in ARCHIVOS:
     else:
         espera(f"{os.path.basename(ruta)} ({lenguaje}): {len(entradas)} partes", True)
 
-api = os.path.join(WEB, "api.php")
-_, lc, _ = s._leer(api)
-mapa_api = s._mapa(lc, "php")
+api = os.path.join(EJEMPLOS, "api.php")
+_, lineas_api, _ = s._leer(api)
+mapa_api = s._mapa(lineas_api, "php")
 resp = [e for e in mapa_api if "function biblioteca_prestar" in e.texto]
 espera("api.php: biblioteca_prestar esta en el mapa y acaba en una '}' sin sangria",
-       len(resp) == 1 and lc[resp[0].fin - 1] == "}", resp)
+       len(resp) == 1 and lineas_api[resp[0].fin - 1] == "}", resp)
+clase = [e for e in mapa_api if e.texto.startswith("class Rutas")]
+metodos = [e for e in mapa_api if e.nivel == 1 and "public function" in e.texto]
+espera("api.php: la clase Rutas y sus dos metodos, dentro de ella",
+       len(clase) == 1 and len(metodos) == 2 and all(clase[0].ini < m.ini and m.fin < clase[0].fin for m in metodos),
+       (clase, metodos))
 
 print("\n== Salida de mapa_archivo (muestras)")
-for nombre in ("api.php", "Catalogo.jsx", "estilos.css", "NOTAS.md", "carga_masiva.txt", "bundle.js", "package-lock.json"):
+for nombre in ("api.php", "Catalogo.jsx", "estilos.css", "NOTAS.md", "carga_masiva.txt", "bundle.min.js", "datos.json"):
     ruta = next((a for a in ARCHIVOS if os.path.basename(a) == nombre), None)
     if ruta:
         salida = s.mapa_archivo(ruta)
@@ -115,11 +137,9 @@ espera("busca con contexto, marca las lineas que coinciden y dice en que funcion
        re.search(r"^>\d+\| ", r, re.M) and "(en: " in r and "apariciones" in r, r[:200])
 espera("patron no valido -> ERROR claro", s.buscar_en_archivo(api, "(").startswith("ERROR: patron no valido"))
 espera("sin coincidencias -> 0 lineas", s.buscar_en_archivo(api, "zzzz_no_existe").startswith("0 lineas"))
-bundle = os.path.join(WEB, "dist", "bundle.js")
-if os.path.isfile(bundle):
-    r = s.buscar_en_archivo(bundle, "biblioteca", max_resultados=2)
-    larga = max(len(l) for l in r.splitlines())
-    espera("en un minificado recorta la linea alrededor de la coincidencia", larga < s.MAX_LINEA + 120, larga)
+r = s.buscar_en_archivo(MINIFICADO, "prestar", max_resultados=2)
+larga = max(len(l) for l in r.splitlines())
+espera("en un minificado recorta la linea alrededor de la coincidencia", larga < s.MAX_LINEA + 120, larga)
 
 print("\n== Lectura: codificaciones, binarios, vacios y rutas")
 tmp = tempfile.mkdtemp()
@@ -177,14 +197,15 @@ s._preparar = lambda: None  # los ajustes de la prueba, sin proyecto.yaml ni Oll
 s.CHARS_POR_BLOQUE = 3000  # bloques pequenos para que api.php salga en varios
 r = s.localizar_en_archivo(api, "donde se elige el texto de error?")
 print(r[:1400])
-hits = [n for n, l in enumerate(lc, 1) if CLAVE.search(l)]
+hits = [n for n, l in enumerate(lineas_api, 1) if CLAVE.search(l)]
 espera("localizar devuelve las lineas senaladas, literales y con su numero",
-       all(f"{n}| {lc[n - 1]}" in r for n in hits), [n for n in hits if f"{n}| {lc[n - 1]}" not in r])
+       hits and all(f"{n}| {lineas_api[n - 1]}" in r for n in hits),
+       [n for n in hits if f"{n}| {lineas_api[n - 1]}" not in r])
 espera("localizar dice cuantos bloques ha leido y que nada es generado", "nada generado" in r and "bloques leidos" in r)
 antes = len(llamadas)
 r = s.localizar_en_archivo(api, "texto de error", filtro=r"cupo")
 leidos = len(llamadas) - antes
-espera("con filtro solo lee los bloques que lo cumplen", 0 < leidos < len(s._bloques(lc)), leidos)
+espera("con filtro solo lee los bloques que lo cumplen", 0 < leidos < len(s._bloques(lineas_api)), leidos)
 r = s.preguntar_a_archivo(api, "de donde sale el texto de error?")
 print(r)
 espera("preguntar: la cita inventada [L99999] sale marcada con '?' y avisa",

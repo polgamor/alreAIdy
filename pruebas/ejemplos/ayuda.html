@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ayuda · Biblioteca Municipal</title>
+  <!-- Ejemplo inventado para las pruebas de LectorLocal: no es de ningún proyecto real. -->
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header class="cabecera">
+    <h1>Ayuda</h1>
+    <nav aria-label="Secciones de la ayuda">
+      <ul>
+        <li><a href="#prestamos">Préstamos</a></li>
+        <li><a href="#renovaciones">Renovaciones</a></li>
+        <li><a href="#multas">Multas</a></li>
+        <li><a href="#contacto">Contacto</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <section id="prestamos">
+      <h2>Préstamos</h2>
+      <p>Con el carné de socio puedes llevarte hasta 3 libros al día y tener 8 en casa a la vez.</p>
+      <p>Cada préstamo dura 21 días. La fecha de devolución sale en la app y en el ticket.</p>
+    </section>
+
+    <section id="renovaciones">
+      <h2>Renovaciones</h2>
+      <p>Puedes renovar un libro 2 veces, 14 días cada vez, siempre que nadie lo haya reservado.</p>
+      <article>
+        <h3>¿Y si el libro está reservado?</h3>
+        <p>Tendrás que devolverlo en su fecha: la persona que lo reservó recibirá un aviso.</p>
+      </article>
+    </section>
+
+    <section id="multas">
+      <h2>Multas</h2>
+      <table>
+        <caption>Lo que cuesta el retraso</caption>
+        <thead>
+          <tr><th>Retraso</th><th>Multa por libro</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1 día</td><td>0,20 €</td></tr>
+          <tr><td>1 semana</td><td>1,40 €</td></tr>
+          <tr><td>1 mes</td><td>6,00 €</td></tr>
+        </tbody>
+      </table>
+      <p>Con 5 € o más de multas pendientes no podrás llevarte libros hasta pagarlas.</p>
+    </section>
+
+    <section id="contacto">
+      <h2>Contacto</h2>
+      <form action="/api/consultas" method="post">
+        <label for="correo">Tu correo</label>
+        <input id="correo" name="correo" type="email" required>
+        <label for="consulta">Tu consulta</label>
+        <textarea id="consulta" name="consulta" rows="4" required></textarea>
+        <button type="submit" class="boton">Enviar</button>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <p>Biblioteca Municipal · Abierta de lunes a viernes de 9:00 a 20:00 y los sábados de 10:00 a 14:00.</p>
+  </footer>
+</body>
+</html>

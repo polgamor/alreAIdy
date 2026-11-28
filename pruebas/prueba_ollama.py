@@ -1,6 +1,9 @@
-# Prueba con el modelo de verdad (Ollama + qwen2.5-coder:7b) sobre codigo de un proyecto de ejemplo, con respuestas conocidas.
+# Prueba con el modelo de verdad (Ollama + qwen2.5-coder:7b) sobre un ejemplo inventado (pruebas\ejemplos\api.php,
+# la API de prestamos de una biblioteca), con respuestas conocidas.
 # Con Ollama abierto:  .venv\Scripts\python.exe -B pruebas\prueba_ollama.py [numeros de caso, p. ej. 0 2]
-# Medido el 14-11-2026 (RTX 5050): api.php 3-17 s; funciones.php ~13 s (localizar) y ~25 s (preguntar).
+# Medido el 28-11-2026 (RTX 5050): localizar 7-9 s y preguntar 14-17 s. Encuentra las 6 rutas y 4 de las 6
+# lineas del limite diario (se deja L19 y L142). Al preguntar, el orden de las comprobaciones sale bien, pero
+# las citas de la 2a en adelante van de 10 en 10 y no cuadran: revisalas siempre a mano.
 import os
 import re
 import sys
@@ -11,14 +14,14 @@ LECTOR = os.path.dirname(AQUI)
 sys.path.insert(0, LECTOR)
 import servidor_mcp as s  # noqa: E402
 
-WEB = os.path.join(os.path.dirname(LECTOR), "proyecto-de-ejemplo")
-API = os.path.join(WEB, "api.php")
-FUNCIONES = os.path.join(WEB, "funciones.php")
+API = os.path.join(AQUI, "ejemplos", "api.php")
+# Las lineas que tiene que encontrar: el tope (L19), la cuenta y la comparacion (L118-L123) y donde se usa
+# (L142); las seis rutas (L319-L324). Si cambias api.php, comprueba que siguen siendo estas.
 CASOS = [
-    ("localizar", API, "donde se comprueba el limite diario de prestamos?", {68, 126, 127, 128, 129, 130}),
+    ("localizar", API, "donde se comprueba el limite diario de prestamos?", {19, 118, 121, 122, 123, 142}),
     ("preguntar", API, "que comprobaciones hace el servidor, y en que orden, antes de prestar un libro?", None),
-    ("localizar", FUNCIONES, "donde se registran las rutas de la API?", None),
-    ("preguntar", FUNCIONES, "que rutas tiene la API y para que sirve cada una?", None),
+    ("localizar", API, "donde se registran las rutas de la API?", {319, 320, 321, 322, 323, 324}),
+    ("preguntar", API, "que rutas tiene la API y para que sirve cada una?", None),
 ]
 solo = sys.argv[1:]  # p. ej.: python prueba_ollama.py 0 1
 for i, (tipo, ruta, pregunta, esperadas) in enumerate(CASOS):

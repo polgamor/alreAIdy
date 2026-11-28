@@ -1,0 +1,35 @@
+# Ajustes de la app de préstamos de la biblioteca.
+# Ejemplo inventado para las pruebas de LectorLocal: no es de ningún proyecto real.
+
+nombre: "Biblioteca Municipal"
+entorno: pruebas            # pruebas | produccion
+zona_horaria: "Europe/Madrid"
+
+prestamos:
+  max_dia: 3                # libros que se puede llevar un socio en un mismo día
+  max_activos: 8            # libros en casa a la vez
+  dias: 21
+
+renovaciones:
+  dias: 14
+  maximo: 2
+  si_reservado: false       # no se renueva un libro que alguien ha reservado
+
+multas:
+  por_dia: 0.20             # euros por libro y día de retraso
+  bloqueo: 5.00             # con esta deuda no se presta nada
+  contar_festivos: true
+
+avisos:
+  correo:
+    activo: false
+    remitente: "avisos@biblioteca.example"
+    plantilla_reserva: "plantillas/reserva.txt"
+  registro:
+    archivo: "biblioteca.log"
+    nivel: info             # error | info | depuracion
+
+horario:
+  lunes_a_viernes: "9:00-20:00"
+  sabado: "10:00-14:00"
+  domingo: cerrado

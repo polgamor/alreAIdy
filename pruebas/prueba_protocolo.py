@@ -8,9 +8,9 @@ import subprocess
 LECTOR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.path.join(LECTOR, ".venv", "Scripts", "python.exe")
 SERVIDOR = os.path.join(LECTOR, "servidor_mcp.py")
-WEB = os.path.join(os.path.dirname(LECTOR), "proyecto-de-ejemplo")
-REVISION = os.path.join(WEB, "NOTAS.md")
-API = os.path.join(WEB, "api.php")
+EJEMPLOS = os.path.join(LECTOR, "pruebas", "ejemplos")  # archivos inventados: una app de prestamos de una biblioteca
+NOTAS = os.path.join(EJEMPLOS, "NOTAS.md")
+API = os.path.join(EJEMPLOS, "api.php")
 
 entorno = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
 p = subprocess.Popen([PY, SERVIDOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=entorno)
@@ -37,11 +37,11 @@ def pedir(metodo, params=None, notificacion=False):
 pedir("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "prueba", "version": "1"}})
 pedir("notifications/initialized", notificacion=True)
 print("herramientas:", [h["name"] for h in pedir("tools/list")["result"]["tools"]])
-texto = pedir("tools/call", {"name": "mapa_archivo", "arguments": {"ruta": REVISION}})["result"]["content"][0]["text"]
+texto = pedir("tools/call", {"name": "mapa_archivo", "arguments": {"ruta": NOTAS}})["result"]["content"][0]["text"]
 print("\n".join(texto.splitlines()[:6]))
 print("\nacentos intactos (revisión, Qué se ha cambiado):", "revisión" in texto and "Qué se ha cambiado" in texto)
 texto = pedir("tools/call", {"name": "localizar_en_archivo",
-                             "arguments": {"ruta": API, "pregunta": "donde se comprueba el limite diario?"}})["result"]["content"][0]["text"]
+                             "arguments": {"ruta": API, "pregunta": "donde se comprueba el limite diario de prestamos?"}})["result"]["content"][0]["text"]
 print("\nlocalizar con Ollama de verdad:\n" + "\n".join(texto.splitlines()[:8]))
 p.stdin.close()
 p.wait(timeout=20)
