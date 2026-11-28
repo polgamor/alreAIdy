@@ -960,22 +960,89 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:
 
 
 CITA = re.compile(r"\[L(\d+)(?:\s*-\s*L?(\d+))?\]")
+CITA_DUDOSA = re.compile(r"\[L\d+(?:\s*-\s*L?\d+)?\?\]")
+TROZO = re.compile(r"`([^`\n]+)`")
+MARGEN_CITA = 2          # el trozo puede estar hasta 2 lineas antes o despues de lo citado
+MAX_COINCIDENCIAS = 5    # un trozo que sale en mas lineas no dice de cual es
+# nombres que salen en casi cualquier codigo: no sirven para saber de que linea es un trozo
+_COMUNES = {"return", "function", "public", "private", "protected", "static", "string", "number", "boolean",
+            "import", "export", "default", "select", "insert", "update", "delete", "values", "object", "length",
+            "console", "window", "document", "require", "module", "typeof", "integer", "double", "struct"}
 
 
-def _comprobar_citas(texto: str, valida) -> tuple:
-    """Marca con '?' las citas [Lx] o [Lx-Ly] que no pasan valida(x, y)."""
-    dudosas = 0
+def _donde_esta(trozo: str, normales: list, ini: int, fin: int):
+    """Las lineas (de ini a fin) que contienen el trozo, sin contar espacios. Si no esta tal cual
+    (el modelo a veces lo copia con algun cambio), las del nombre mas largo que lleve. [] si no
+    esta; None si sale en tantas lineas que no dice de cual es (o es demasiado corto)."""
+    buscado = " ".join(trozo.split())
+    if len(buscado) < 4:
+        return None
+    donde = [n for n in range(ini, fin + 1) if buscado in normales[n - 1]]
+    if not donde:
+        nombres = [n for n in re.findall(r"[A-Za-z_$][\w$]*", buscado) if len(n) >= 6 and n.lower() not in _COMUNES]
+        if nombres:
+            patron = re.compile(rf"(?<![\w$]){re.escape(max(nombres, key=len))}(?![\w$])")
+            donde = [n for n in range(ini, fin + 1) if patron.search(normales[n - 1])]
+    return donde if len(donde) <= MAX_COINCIDENCIAS else None
 
-    def revisar(m):
-        nonlocal dudosas
-        a = int(m.group(1))
-        b = int(m.group(2)) if m.group(2) else a
-        if valida(min(a, b), max(a, b)):
-            return m.group(0)
-        dudosas += 1
-        return m.group(0)[:-1] + "?]"
 
-    return CITA.sub(revisar, texto), dudosas
+def _verificar_citas(texto: str, normales: list, ini: int, fin: int, valida) -> tuple:
+    """Comprueba las citas [Lx] o [Lx-Ly] que ha escrito el modelo con el trozo literal (`...`)
+    que acompana a cada una, delante o detras. normales: las lineas del archivo sin espacios de mas.
+      - Si el trozo esta en las lineas citadas, la cita vale.
+      - Si esta en otra linea (de ini a fin), Python cambia el numero por el bueno.
+      - Si no esta en ningun sitio, la cita se marca con '?'.
+    Las que no llevan trozo (o uno tan corriente que no dice de que linea es) valen si pasan
+    valida(x, y), salvo que vayan 3 o mas seguidas avanzando siempre lo mismo y con el mismo ancho
+    (de 10 en 10, por ejemplo): medido, es lo que hace el modelo cuando se inventa los numeros.
+    Devuelve (texto, citas marcadas con '?', citas corregidas)."""
+    lineas = texto.split("\n")
+    decisiones = []  # una por cita, en orden: [linea, inicio, fin, cita nueva, comprobada con trozo, x, y]
+    corregidas = 0
+    for i, linea in enumerate(lineas):
+        citas = list(CITA.finditer(linea))
+        if not citas:
+            continue
+        # el trozo va delante de la cita ("`x` [L1]") o detras ("[L1] ... `x`"): lo dice la primera
+        delante = TROZO.search(linea[: citas[0].start()]) is not None
+        for k, m in enumerate(citas):
+            a, b = sorted((int(m.group(1)), int(m.group(2) or m.group(1))))
+            if delante:
+                tramo = linea[citas[k - 1].end() if k else 0 : m.start()]
+            else:
+                tramo = linea[m.end() : citas[k + 1].start() if k + 1 < len(citas) else len(linea)]
+            sitios = [d for d in (_donde_esta(t, normales, ini, fin) for t in TROZO.findall(tramo)) if d is not None]
+            if not sitios:  # sin un trozo que sirva: como antes
+                nueva = m.group(0) if valida(a, b) else m.group(0)[:-1] + "?]"
+                decisiones.append([i, m.start(), m.end(), nueva, False, a, b])
+                continue
+            todas = sorted({n for d in sitios for n in d})
+            if any(a - MARGEN_CITA <= n <= b + MARGEN_CITA for n in todas):
+                nueva = m.group(0)
+            elif todas:
+                nueva = f"[L{min(todas, key=lambda n: abs(n - a))}]"
+                corregidas += 1
+            else:
+                nueva = m.group(0)[:-1] + "?]"
+            decisiones.append([i, m.start(), m.end(), nueva, True, a, b])
+    libres = [d for d in decisiones if not d[4] and not d[3].endswith("?]")]
+    k = 0
+    while k < len(libres):  # tramos seguidos del mismo ancho y al mismo paso: inventados
+        ancho = libres[k][6] - libres[k][5]
+        paso = libres[k + 1][5] - libres[k][5] if k + 1 < len(libres) else 0
+        j = k + 1
+        while (j < len(libres) and ancho >= 4 and paso > 0 and libres[j][6] - libres[j][5] == ancho
+               and libres[j][5] - libres[j - 1][5] == paso):
+            j += 1
+        if j - k >= 3:
+            for d in libres[k:j]:
+                d[3] = d[3][:-1] + "?]"
+            k = j
+        else:
+            k += 1
+    for i, inicio, final, nueva, *_ in sorted(decisiones, key=lambda d: (d[0], d[1]), reverse=True):
+        lineas[i] = lineas[i][:inicio] + nueva + lineas[i][final:]
+    return "\n".join(lineas), sum(d[3].endswith("?]") for d in decisiones), corregidas
 
 
 def _empaquetar(partes: list) -> list:
@@ -998,10 +1065,11 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
     leas tu: "que hace este archivo", "explica el flujo del pago", "lista los
     endpoints y que validan", "resume este log".
 
-    La IA local lee cada bloque y anota lo que tiene que ver con la pregunta, con
-    la linea de cada dato ([L120] o [L120-L135]); luego une las notas en una
-    respuesta. Python comprueba las citas: las que no se corresponden con lo
-    leido salen marcadas con '?'.
+    La IA local lee cada bloque y anota lo que tiene que ver con la pregunta:
+    cada dato con un trozo literal de su linea y el numero ([L120] o
+    [L120-L135]); luego une las notas en una respuesta. Python busca cada trozo
+    en el archivo: si esta en otra linea, corrige el numero; si no esta, marca la
+    cita con '?'. Las citas sin trozo solo se comprueban por encima.
 
     OJO: la respuesta la redacta un modelo pequeno y puede equivocarse o rellenar
     huecos al unir las notas. Antes de afirmar algo importante, lee las lineas
@@ -1017,14 +1085,19 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
         ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre, total = _lenguaje(ruta), os.path.basename(ruta), len(lineas)
         bloques = _bloques(lineas)
-        citar = "Cita la linea de cada dato asi: [L120] o [L120-L135]."
+        # Medido: con solo el numero, el modelo a veces se lo inventa (de 10 en 10). Con un trozo
+        # literal de la linea, Python puede comprobar cada cita y corregirla.
+        citar = ("Cada dato lleva un trozo corto copiado tal cual de su linea, entre comillas invertidas, y el "
+                 "numero de esa linea, asi: `trozo copiado` [L120] (o [L120-L135] si ocupa varias).")
+        normales = [" ".join(l.split()) for l in lineas]
+        corregidas = 0
         if len(bloques) == 1:
             ini, fin, texto = bloques[0]
             respuesta = _llamar(_prompt(_cabecera(nombre, lenguaje, ini, fin, total), texto,
                                         f"PREGUNTA: {pregunta}\nResponde con lo que dice el archivo. {citar} "
                                         "Datos concretos (nombres de funciones, variables y valores), sin rodeos."),
                                 NUM_PREDICT_FINAL, final=True)
-            respuesta, dudosas = _comprobar_citas(respuesta, lambda a, b: 1 <= a and b <= total)
+            respuesta, _, corregidas = _verificar_citas(respuesta, normales, 1, total, lambda a, b: 1 <= a and b <= total)
             notas_utiles, respaldo, tramos, cortadas = 1, None, [], 0
         else:
             def anotar(bloque):
@@ -1039,13 +1112,14 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                                NUM_PREDICT_NOTA)
                 if re.match(r"^\W*nada\b", nota, re.I) and not CITA.search(nota):
                     return None
-                nota, _ = _comprobar_citas(nota, lambda a, b: ini <= a and b <= fin)
-                return ini, fin, f"[Lineas {ini}-{fin}]\n{nota}"
+                nota, _, arregladas = _verificar_citas(nota, normales, ini, fin, lambda a, b: ini <= a and b <= fin)
+                return ini, fin, f"[Lineas {ini}-{fin}]\n{nota}", arregladas
 
             utiles = [n for n in _en_paralelo(anotar, bloques) if n]
             notas_utiles = len(utiles)
-            tramos = [(ini, fin) for ini, fin, _ in utiles]  # de Python: de fiar aunque el modelo no cite
-            notas = [texto for _, _, texto in utiles]
+            tramos = [(ini, fin) for ini, fin, _, _ in utiles]  # de Python: de fiar aunque el modelo no cite
+            notas = [texto for _, _, texto, _ in utiles]
+            corregidas = sum(arregladas for *_, arregladas in utiles)
             cortadas = sum(CORTADA in n for n in notas)
             if not notas:
                 return (f"[preguntar_a_archivo | {nombre} | {len(bloques)} bloques | {MODELO} | "
@@ -1060,7 +1134,8 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                     break
                 notas = _en_paralelo(lambda t: _llamar(
                     f"{t}\n\n---\nPREGUNTA: {pregunta}\nUne estas notas en una sola, sin repetir. "
-                    "Conserva las citas [L..] tal cual y no inventes citas nuevas.", NUM_PREDICT_NOTA * 2), trozos)
+                    "Conserva tal cual cada trozo `...` con su cita [L..] y no inventes citas nuevas.",
+                    NUM_PREDICT_NOTA * 2), trozos)
             estructura = "\n".join(f"{_rango(e.ini, e.fin)} {e.texto}"
                                    for e in _mapa(lineas, lenguaje) if e.nivel == 0)[:2500]
             respuesta = _llamar(
@@ -1068,11 +1143,12 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                 + "NOTAS SOBRE CADA PARTE DEL ARCHIVO:\n" + "\n\n".join(notas)
                 + f"\n\n---\nPREGUNTA: {pregunta}\nResponde con esas notas: une lo que se repite, di si algo "
                 "se contradice y no anadas nada que no este en ellas. IMPORTANTE: cada dato de tu respuesta "
-                "lleva al final su cita [L..], copiada tal cual de la nota de la que sale. Si una nota acaba "
-                f"en {CORTADA}, di que de esa parte puede faltar informacion.",
+                "lleva su trozo `...` y su cita [L..], copiados tal cual de la nota de la que sale. Si una nota "
+                f"acaba en {CORTADA}, di que de esa parte puede faltar informacion.",
                 NUM_PREDICT_FINAL, final=True)
-            respuesta, dudosas = _comprobar_citas(
-                respuesta, lambda a, b: any(a <= y and x <= b for x, y in respaldo) and b <= total)
+            respuesta, _, arregladas = _verificar_citas(
+                respuesta, normales, 1, total, lambda a, b: any(a <= y and x <= b for x, y in respaldo) and b <= total)
+            corregidas += arregladas
             if respaldo and not CITA.search(respuesta):
                 # Medido: a veces une bien las notas pero se deja las citas. Las de las notas son
                 # de Python y de fiar: se anaden para que haya algo que comprobar.
@@ -1082,12 +1158,15 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
                               + (" ..." if len(citas) > 60 else "") + "]")
         salida = (f"[preguntar_a_archivo | {nombre} | {total} lineas | bloques: {len(bloques)}, "
                   f"con algo que ver: {notas_utiles} | {MODELO} | {time.time() - inicio:.0f} s]\n\n{respuesta}")
+        dudosas = len(CITA_DUDOSA.findall(respuesta))  # tambien las que vienen marcadas de las notas
         if dudosas and respaldo is not None and not respaldo:
-            salida += ("\n\n[AVISO: las notas de los bloques no citaban lineas, asi que las citas de la respuesta "
-                       "no se pueden comprobar (van con '?'). Comprueba en los tramos de abajo.]")
+            salida += ("\n\n[AVISO: no se ha podido comprobar ninguna cita de las notas de los bloques, asi que las "
+                       "de la respuesta van con '?'. Comprueba en los tramos de abajo.]")
         elif dudosas:
             salida += (f"\n\n[AVISO: citas que no se corresponden con lo leido (marcadas con '?'): {dudosas}. "
                        "Esa parte puede ser inventada.]")
+        if corregidas:
+            salida += f"\n\n[Python ha corregido {corregidas} cita(s): el trozo citado estaba en otra linea.]"
         if tramos:
             salida += ("\n\nSale de estos tramos del archivo (los que tenian algo que ver): "
                        + ", ".join(_rango(a, b) for a, b in tramos) + ".")

@@ -1,9 +1,10 @@
 # Prueba con el modelo de verdad (Ollama + qwen2.5-coder:7b) sobre un ejemplo inventado (pruebas\ejemplos\api.php,
 # la API de prestamos de una biblioteca), con respuestas conocidas.
 # Con Ollama abierto:  .venv\Scripts\python.exe -B pruebas\prueba_ollama.py [numeros de caso, p. ej. 0 2]
-# Medido el 28-11-2026 (RTX 5050): localizar 7-9 s y preguntar 14-17 s. Encuentra las 6 rutas y 4 de las 6
-# lineas del limite diario (se deja L19 y L142). Al preguntar, el orden de las comprobaciones sale bien, pero
-# las citas de la 2a en adelante van de 10 en 10 y no cuadran: revisalas siempre a mano.
+# Medido el 28-11-2026 (RTX 5050): localizar 7-10 s; encuentra las 6 rutas y 4 de las 6 lineas del limite
+# diario (se deja L19 y L142). Preguntar, con un trozo literal en cada cita: 32-36 s (sin trozos eran 14-17 s,
+# pero las citas iban de 10 en 10 y no cuadraban). El modelo sigue inventandose los numeros; Python los corrige
+# con el trozo (6 por pregunta) y las 7 comprobaciones y las 6 rutas caen cada una en su linea.
 import os
 import re
 import sys

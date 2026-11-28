@@ -218,6 +218,52 @@ r = s.preguntar_a_archivo(api, "que hace?")
 espera("archivo de un bloque -> una sola llamada y respuesta con cita valida",
        "bloques: 1" in r and "[L1]" in r and "AVISO" not in r, r[:300])
 
+print("\n== Citas: Python las comprueba con el trozo literal que llevan")
+normales = [" ".join(l.split()) for l in lineas_api]
+total_api = len(lineas_api)
+linea_con = lambda texto: next(n for n, l in enumerate(lineas_api, 1) if texto in l)
+deuda, tope = linea_con("biblioteca_deuda($socio) >= MULTA_BLOQUEO"), linea_con("return $hechos < PRESTAMOS_MAX_DIA")
+en_el_archivo = lambda a, b: 1 <= a and b <= total_api
+for caso, texto, queda, dudosas, corregidas in [
+    ("trozo en la linea citada -> la cita vale tal cual",
+     f"Bloquea con deuda: `biblioteca_deuda($socio) >= MULTA_BLOQUEO` [L{deuda}]", f"[L{deuda}]", 0, 0),
+    ("trozo en otra linea -> Python pone el numero bueno",
+     f"- `biblioteca_deuda($socio) >= MULTA_BLOQUEO` [L{deuda + 6}-L{deuda + 15}]", f"[L{deuda}]", 0, 1),
+    ("tambien con el trozo detras de la cita",
+     f"- [L{tope + 30}] El tope diario: `$hechos < PRESTAMOS_MAX_DIA`", f"[L{tope}]", 0, 1),
+    ("trozo que no esta en el archivo -> cita marcada con '?'",
+     "Paga la multa con `biblioteca_pagar_multa($socio)` [L200]", "[L200?]", 1, 0),
+    ("trozo copiado con cambios: vale el nombre mas largo que lleva",
+     f"La deuda: `biblioteca_deuda(socio) >= 5` [L{deuda}]", f"[L{deuda}]", 0, 0),
+    ("trozo tan corriente que no dice de que linea es -> como antes", "Usa `$socio` [L300]", "[L300]", 0, 0),
+]:
+    t, d, c = s._verificar_citas(texto, normales, 1, total_api, en_el_archivo)
+    espera(caso, queda in t and (d, c) == (dudosas, corregidas), (t, d, c))
+inventadas = "\n".join(f"- [L{135 + 10 * i}-L{144 + 10 * i}] Comprueba la condicion {i}." for i in range(6))
+t, d, c = s._verificar_citas(inventadas, normales, 1, total_api, en_el_archivo)
+espera("sin trozo, de 10 en 10 y del mismo ancho (lo que se inventaba el modelo) -> todas con '?'",
+       (d, c) == (6, 0) and t.count("?]") == 6, t)
+t, d, c = s._verificar_citas("- dato [L20-L29]\n- otro [L60-L64]\n- y otro [L100-L119]", normales, 1, total_api,
+                             en_el_archivo)
+espera("sin trozo y sin ese patron -> como antes", (d, c) == (0, 0) and "?" not in t, t)
+
+
+def ollama_trozos(ruta, datos):
+    prompt = datos["prompt"]
+    if "Anota solo" in prompt:  # la nota del bloque que tiene la linea, con el numero mal
+        respuesta = (f"Con deuda no presta: `biblioteca_deuda($socio) >= MULTA_BLOQUEO` [L{deuda + 9}]"
+                     if "biblioteca_deuda($socio) >= MULTA_BLOQUEO" in prompt else "NADA")
+    else:  # la respuesta final copia los trozos y las citas de las notas
+        respuesta = "Resumen: " + " ".join(re.findall(r"`[^`]+` \[L\d+\]", prompt))
+    return {"response": respuesta, "prompt_eval_count": len(prompt) // 3, "done_reason": "stop"}
+
+
+s._post = ollama_trozos
+s.CHARS_POR_BLOQUE = 3000
+r = s.preguntar_a_archivo(api, "cuando no se presta un libro?")
+espera("preguntar: la nota cita mal, Python la corrige, la respuesta la copia bien y lo dice",
+       f"[L{deuda}]" in r and f"[L{deuda + 9}]" not in r and "Python ha corregido 1 cita" in r and "AVISO" not in r, r)
+
 print("\n== Truncado y cache de Ollama")
 cuenta = {"n": 0}
 def cache_falsa(ruta, datos):
