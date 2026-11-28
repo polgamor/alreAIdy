@@ -14,7 +14,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import urllib.request
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")
@@ -36,6 +38,7 @@ MCP_COMPATIBLE = "mcp>=1.2,<3"
 # Codex corta una herramienta a los 300 s si no se le dice otra cosa, y preguntar_a_archivo con un
 # archivo grande tarda minutos: se le da media hora.
 CODEX_ESPERA_SEG = 1800
+OLLAMA_INSTALADOR = "https://ollama.com/download/OllamaSetup.exe"  # el oficial: se instala sin administrador
 INICIO_CODEX = f"# >>> LectorLocal ({NOMBRE}): lo escribe su instalador y lo rehace cada vez que se instala"
 FIN_CODEX = f"# <<< LectorLocal ({NOMBRE})"
 PASOS = 6
@@ -73,18 +76,81 @@ def grafica() -> dict:
     return recomendado
 
 
+def _tamano(url: str):
+    """Lo que ocupa lo que hay en url, en bytes, sin descargarlo; None si no se sabe."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=20) as r:
+            return int(r.headers.get("Content-Length") or 0) or None
+    except Exception:
+        return None
+
+
+def _descargar_archivo(url: str, destino: str) -> None:
+    """Descarga url en destino, ensenando el avance."""
+    with urllib.request.urlopen(url, timeout=60) as r, open(destino, "wb") as f:
+        total, hecho, ultimo = int(r.headers.get("Content-Length") or 0), 0, -1
+        while True:
+            trozo = r.read(1 << 20)
+            if not trozo:
+                break
+            f.write(trozo)
+            hecho += len(trozo)
+            if total and hecho * 100 // total != ultimo:
+                ultimo = hecho * 100 // total
+                print(f"\r  {ultimo} % de {analizar_grafica._gb(total / 2**30)} GB", end="", flush=True)
+    print()
+
+
+def instalar_ollama(modelo: str) -> bool:
+    """Si la persona quiere, descarga el instalador oficial de Ollama y lo instala en su usuario, sin
+    ventanas ni permisos de administrador (es lo que hace el propio Ollama al actualizarse). Sin
+    nadie delante no se instala nada, salvo con LECTORLOCAL_SI=1 (el -Si del comando)."""
+    if os.name != "nt":
+        print(f"  Ollama no esta instalado: instalalo desde {ollama_local.DESCARGA} y vuelve a ejecutar el instalador.")
+        return False
+    tamano = _tamano(OLLAMA_INSTALADOR)
+    pesos = next((gb for nombre, gb, _ in analizar_grafica.MODELOS if ollama_local.nombre_completo(nombre) == modelo), None)
+    print("  Para la IA hace falta Ollama: es gratis y es lo que mueve el modelo de IA en tu PC. Se instala en tu")
+    print("  usuario, sin permisos de administrador" + (f", y ocupa unos {analizar_grafica._gb(tamano / 2**30)} GB" if tamano else "")
+          + "." + (f" Despues se descarga su modelo, {modelo}, de {analizar_grafica._gb(pesos)} GB." if pesos else ""))
+    if not preguntar("Instalo Ollama ahora?", True, sin_consola=False):
+        print("  No lo instalo. LectorLocal funciona igual con mapa_archivo y buscar_en_archivo (sin IA); para la IA,")
+        print("  vuelve a ejecutar el instalador cuando quieras.")
+        return False
+    destino = os.path.join(tempfile.gettempdir(), "OllamaSetup-lectorlocal.exe")
+    try:
+        if tamano and shutil.disk_usage(tempfile.gettempdir()).free < tamano * 3:
+            raise RuntimeError(f"no hay sitio en el disco: hacen falta unos {analizar_grafica._gb(tamano * 3 / 2**30)} GB libres")
+        print("  Descargando el instalador de Ollama ...")
+        _descargar_archivo(OLLAMA_INSTALADOR, destino)
+        print("  Instalando Ollama (un par de minutos) ...")
+        codigo = subprocess.run([destino, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], timeout=1800).returncode
+    except Exception as e:
+        print(f"  No se ha podido instalar Ollama ({e}). Instalalo desde {ollama_local.DESCARGA} y vuelve a ejecutar el instalador.")
+        return False
+    finally:
+        try:
+            os.remove(destino)
+        except OSError:
+            pass
+    if codigo != 0 or ollama_local.ejecutable() is None:
+        print(f"  El instalador de Ollama no ha acabado bien (codigo {codigo}). Instalalo desde {ollama_local.DESCARGA} "
+              "y vuelve a ejecutar el instalador.")
+        return False
+    print("  Ollama instalado.")
+    return True
+
+
 def ollama(recomendado: dict) -> None:
     paso(3, "Ollama y su modelo")
     base = analizar_grafica.OLLAMA
-    if ollama_local.ejecutable() is None and not ollama_local.abierto(base):
-        print(f"  Ollama no esta instalado: descargalo de {ollama_local.DESCARGA} y vuelve a ejecutar el instalador.")
-        print("  Mientras, LectorLocal ya funciona con mapa_archivo y buscar_en_archivo (sin IA).")
+    eleccion = analizar_grafica.leer_seccion(analizar_grafica.ruta_config()).get("modelo")
+    modelo = ollama_local.nombre_completo(str(eleccion if eleccion not in (None, "", "auto") else recomendado["modelo"]))
+    if ollama_local.ejecutable() is None and not ollama_local.abierto(base) and not instalar_ollama(modelo):
         return
     if not ollama_local.abrir(base):
         print("  Ollama no ha arrancado en 30 s: abrelo desde el menu Inicio y vuelve a ejecutar el instalador.")
         return
-    eleccion = analizar_grafica.leer_seccion(analizar_grafica.ruta_config()).get("modelo")
-    modelo = ollama_local.nombre_completo(str(eleccion if eleccion not in (None, "", "auto") else recomendado["modelo"]))
     if modelo in ollama_local.modelos(base):
         print(f"  Ollama abierto y {modelo} ya descargado.")
         return
@@ -101,16 +167,18 @@ def ollama(recomendado: dict) -> None:
         print(f"\n  No se ha podido descargar ({e}). LectorLocal lo intentara solo la proxima vez que lo use tu agente.")
 
 
-def preguntar(texto: str, defecto: bool) -> bool:
-    """Si o no. Sin nadie delante (sin consola) vale el defecto, salvo con LECTORLOCAL_SI=1, que es si."""
+def preguntar(texto: str, defecto: bool, sin_consola=None) -> bool:
+    """Si o no; defecto es lo que vale si se pulsa Enter. Sin nadie delante (sin consola) vale sin_consola
+    (si no se dice, el defecto), salvo con LECTORLOCAL_SI=1, que es si."""
     if os.environ.get("LECTORLOCAL_SI") == "1":
         return True
+    nadie = defecto if sin_consola is None else sin_consola
     if not sys.stdin or not sys.stdin.isatty():
-        return defecto
+        return nadie
     try:
         respuesta = input(f"  {texto} ({'S/n' if defecto else 's/N'}) ").strip().lower()
-    except EOFError:
-        return defecto
+    except EOFError:  # en Windows, la entrada vacia (NUL) dice ser una consola: se nota aqui
+        return nadie
     return defecto if not respuesta else respuesta in ("s", "si", "y", "yes")
 
 

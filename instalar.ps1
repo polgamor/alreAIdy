@@ -4,8 +4,8 @@
 #
 # Descarga LectorLocal en tu carpeta de usuario (%LOCALAPPDATA%\LectorLocal, sin permisos de
 # administrador), instala Python si no lo tienes (te pregunta antes) y ejecuta instalar.py, que hace
-# el resto: mira tu grafica, prepara Ollama y su modelo, lo registra en Claude Code y en Codex (en los
-# que tengas) y lo prueba. Volver a pegar la misma linea sirve para actualizarlo: tus ajustes
+# el resto: mira tu grafica, instala Ollama si falta (tambien preguntando) y descarga su modelo, lo
+# registra en Claude Code y en Codex (en los que tengas) y lo prueba. Volver a pegar la misma linea sirve para actualizarlo: tus ajustes
 # (lector.yaml) se quedan como estan.
 #
 # Para probar una version nueva sin tocar la instalacion que ya tienes: con otro nombre, en otra
@@ -22,7 +22,7 @@ param(
     [switch]$Si
 )
 
-function Preguntar-LectorLocal([string]$Texto, [bool]$Defecto) {
+function Confirm-LectorLocal([string]$Texto, [bool]$Defecto) {
     # Si o no. Sin nadie delante (sin consola), el defecto; con -Si, si.
     if ($Si) { return $true }
     if ([Console]::IsInputRedirected) { return $Defecto }
@@ -32,7 +32,7 @@ function Preguntar-LectorLocal([string]$Texto, [bool]$Defecto) {
     return @('s', 'si', 'y', 'yes') -contains $respuesta
 }
 
-function Buscar-PythonLector {
+function Find-PythonLector {
     # La ruta de un Python 3.10 o mas nuevo, o $null. El 'python' de la Microsoft Store (WindowsApps)
     # no cuenta: si Python no esta instalado, solo abre la tienda.
     $ErrorActionPreference = 'SilentlyContinue'
@@ -55,7 +55,7 @@ function Buscar-PythonLector {
     return $null
 }
 
-function Instalar-LectorLocal {
+function Install-LectorLocal {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # en PowerShell 5.1, la barra de progreso hace muy lentas las descargas
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -64,10 +64,10 @@ function Instalar-LectorLocal {
     Write-Host 'LectorLocal: instalacion' -ForegroundColor Cyan
     Write-Host "  1. Descarga LectorLocal en $Carpeta"
     Write-Host '  2. Instala Python, si no lo tienes (te pregunto antes)'
-    Write-Host '  3. Mira tu grafica y prepara Ollama y su modelo de IA'
+    Write-Host '  3. Mira tu grafica, instala Ollama si no lo tienes (te pregunto antes) y descarga su modelo de IA'
     Write-Host '  4. Lo registra en Claude Code y en Codex (en los que tengas) y lo prueba'
     Write-Host ''
-    if (-not (Preguntar-LectorLocal 'Seguimos?' $true)) { Write-Host 'Cancelado: no se ha tocado nada.'; return }
+    if (-not (Confirm-LectorLocal 'Seguimos?' $true)) { Write-Host 'Cancelado: no se ha tocado nada.'; return }
     if (Test-Path -LiteralPath (Join-Path $Carpeta '.git')) {
         Write-Host "$Carpeta es una copia de desarrollo (tiene .git): no la sobrescribo. Usa otra carpeta con -Carpeta." -ForegroundColor Yellow
         return
@@ -111,19 +111,19 @@ function Instalar-LectorLocal {
     }
 
     # 2. Python
-    $python = Buscar-PythonLector
+    $python = Find-PythonLector
     if (-not $python) {
         Write-Host 'No tienes Python 3.10 o mas nuevo, y LectorLocal lo necesita.' -ForegroundColor Yellow
         if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
             Write-Host 'Instalalo desde https://www.python.org/downloads/ y vuelve a pegar el comando.'
             return
         }
-        if (-not (Preguntar-LectorLocal 'Lo instalo ahora con winget, el instalador de Windows (gratis, sin permisos de administrador)?' $true)) {
+        if (-not (Confirm-LectorLocal 'Lo instalo ahora con winget, el instalador de Windows (gratis, sin permisos de administrador)?' $true)) {
             Write-Host 'Sin Python no puedo seguir. Cuando lo tengas, vuelve a pegar el comando.'
             return
         }
         & winget install --exact --id Python.Python.3.13 --scope user --silent --accept-package-agreements --accept-source-agreements
-        $python = Buscar-PythonLector
+        $python = Find-PythonLector
         if (-not $python) {
             Write-Host 'Python se ha instalado, pero esta ventana aun no lo ve: cierrala, abre otra y vuelve a pegar el comando.' -ForegroundColor Yellow
             return
@@ -146,4 +146,4 @@ function Instalar-LectorLocal {
     }
 }
 
-Instalar-LectorLocal
+Install-LectorLocal

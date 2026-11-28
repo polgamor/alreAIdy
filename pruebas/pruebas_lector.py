@@ -705,6 +705,82 @@ else:
     os.environ["CODEX_HOME"] = codex_antes
 shutil.rmtree(casa_codex, ignore_errors=True)
 
+print("\n== Instalar Ollama si falta, pidiendo permiso (con el instalador simulado)")
+import contextlib  # noqa: E402
+
+
+class OllamaQueFalta:
+    DESCARGA = ollama_real.DESCARGA
+    nombre_completo = staticmethod(ollama_real.nombre_completo)
+
+    def __init__(self):
+        self.instalado = False
+
+    def ejecutable(self):
+        return "ollama.exe" if self.instalado else None
+
+    def abierto(self, base):
+        return False
+
+
+hechos = {"descargas": [], "ordenes": []}
+
+
+def descargar_falso(url, destino):
+    hechos["descargas"].append(url)
+    open(destino, "wb").close()
+
+
+def instalador_falso(codigo, instala=True):
+    def run(orden, **kw):
+        hechos["ordenes"].append(orden)
+        falso.instalado = instala
+        return subprocess.CompletedProcess(orden, codigo)
+    return run
+
+
+def con_ollama_que_falta(run, **cambios):
+    """instalar_ollama con todo simulado: lo que devuelve y lo que escribe en pantalla."""
+    global falso
+    falso = OllamaQueFalta()
+    guardados = {n: getattr(instalar, n) for n in ("ollama_local", "_tamano", "_descargar_archivo")}
+    run_antes, disco_antes = instalar.subprocess.run, instalar.shutil.disk_usage
+    instalar.ollama_local, instalar._tamano, instalar._descargar_archivo = falso, (lambda url: 2 * 10**9), descargar_falso
+    instalar.subprocess.run = run
+    if "libre" in cambios:
+        instalar.shutil.disk_usage = lambda ruta: __import__("types").SimpleNamespace(free=cambios["libre"])
+    hechos["descargas"].clear()
+    hechos["ordenes"].clear()
+    salida = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(salida):
+            r = instalar.instalar_ollama("qwen2.5-coder:7b")
+    finally:
+        for n, f in guardados.items():
+            setattr(instalar, n, f)
+        instalar.subprocess.run, instalar.shutil.disk_usage = run_antes, disco_antes
+    return r, salida.getvalue()
+
+
+stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
+r, texto = con_ollama_que_falta(instalador_falso(0))
+espera("sin nadie delante no instala nada, y avisa de lo que ocupa Ollama y su modelo",
+       r is False and not hechos["descargas"] and "1,9 GB" in texto and "4,7 GB" in texto and "No lo instalo" in texto, texto)
+os.environ["LECTORLOCAL_SI"] = "1"  # el -Si del comando, o alguien que dice que si
+r, texto = con_ollama_que_falta(instalador_falso(0))
+setup = os.path.join(tempfile.gettempdir(), "OllamaSetup-lectorlocal.exe")
+espera("si se le dice que si: descarga el instalador oficial, lo instala sin ventanas y borra el instalador",
+       r is True and hechos["descargas"] == [instalar.OLLAMA_INSTALADOR] and "/VERYSILENT" in hechos["ordenes"][0]
+       and not os.path.exists(setup) and "Ollama instalado" in texto, (r, hechos, texto))
+r, texto = con_ollama_que_falta(instalador_falso(2, instala=False))
+espera("si el instalador de Ollama falla: lo dice y da el enlace", r is False and "no ha acabado bien" in texto
+       and "ollama.com" in texto, texto)
+r, texto = con_ollama_que_falta(instalador_falso(0), libre=10**9)
+espera("sin sitio en el disco: no descarga y lo dice", r is False and not hechos["descargas"] and "no hay sitio" in texto,
+       texto)
+del os.environ["LECTORLOCAL_SI"]
+sys.stdin = stdin_antes
+
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
 falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
 os.makedirs(os.path.join(falso, "mcp"))

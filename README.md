@@ -6,21 +6,21 @@ Tu agente ya no tiene que leerse un archivo de 5.000 líneas entero: le pide a L
 
 ## Instalar
 
-1. Instala [Ollama](https://ollama.com/download) (gratis), si no lo tienes. Es lo que mueve la IA en tu PC.
-2. Abre PowerShell y pega esta línea:
+1. Abre PowerShell y pega esta línea:
 
    ```powershell
    irm https://raw.githubusercontent.com/polgamor/lectorlocal/main/instalar.ps1 | iex
    ```
 
-3. Cuando acabe, abre una conversación nueva en Claude Code o en Codex. Ya está: tu agente usará LectorLocal cuando le haga falta.
+2. Cuando acabe, abre una conversación nueva en Claude Code o en Codex. Ya está: tu agente usará LectorLocal cuando le haga falta.
 
 El instalador te explica lo que va a hacer y te pregunta antes de empezar. Después:
 
 - descarga LectorLocal en tu carpeta de usuario (`%LOCALAPPDATA%\LectorLocal`), sin permisos de administrador;
 - si no tienes Python, te pregunta y lo instala;
 - mira tu tarjeta gráfica y elige el modelo de IA que irá fluido en ella, dejando sitio para Windows, el editor y el navegador;
-- descarga ese modelo;
+- si no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
+- descarga el modelo de IA;
 - lo activa en Claude Code y en Codex (en los que tengas), para todos tus proyectos;
 - y comprueba que funciona.
 
@@ -34,7 +34,7 @@ Si prefieres ver antes lo que hace, abre [`instalar.ps1`](instalar.ps1): es cort
 
 - Windows 10 u 11.
 - Claude Code o Codex.
-- Espacio para el modelo de IA: de 1 a 20 GB, según tu gráfica (con una de 8 GB, unos 5 GB).
+- Espacio en disco: unos 2 GB para Ollama, si no lo tienes, y de 1 a 20 GB para el modelo de IA, según tu gráfica (con una de 8 GB, unos 5 GB).
 - Una tarjeta gráfica es opcional. Con una dedicada (NVIDIA, AMD o Intel) la IA va rápida; sin ella, o con la integrada del procesador, funciona igual pero más lenta.
 
 ## Qué puede hacer tu agente con LectorLocal
@@ -52,7 +52,7 @@ Lee archivos de texto de hasta 50 MB: código, JSON, YAML, Markdown, logs, CSV�
 
 - **Tus archivos, no.** LectorLocal los lee en tu PC y la IA funciona en tu gráfica.
 - **Lo que LectorLocal le devuelve a tu agente** (el índice, las líneas encontradas o la respuesta) pasa a la conversación, como cualquier cosa que lee tu agente. Y tu agente sí funciona en la nube.
-- **Internet solo hace falta para instalar:** Python, el paquete `mcp` y el modelo de IA.
+- **Internet solo hace falta para instalar:** Python, el paquete `mcp`, Ollama y el modelo de IA.
 
 ## Mensajes que puedes ver
 
@@ -72,6 +72,7 @@ Los ajustes están en `lector.yaml`, en la carpeta de LectorLocal. Se crean solo
 2. En Codex: borra el bloque que empieza por `# >>> LectorLocal (lectorlocal)` en `%USERPROFILE%\.codex\config.toml`.
 3. Borra la carpeta `%LOCALAPPDATA%\LectorLocal`.
 4. Si quieres liberar el espacio del modelo de IA: `ollama rm qwen2.5-coder:7b` (o el que te recomendó para tu gráfica).
+5. Si ya no quieres Ollama, desinstálalo desde Configuración > Aplicaciones, como cualquier programa.
 
 ## Pruebas
 
