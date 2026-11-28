@@ -11,7 +11,7 @@ Al servidor solo le llega la ruta: el archivo no pasa por el contexto del
 orquestador, solo lo que devuelve cada herramienta.
 
 Instalacion: instalar.bat (o python instalar.py). Deja hecho el entorno de Python,
-el analisis de la grafica, Ollama con su modelo y el registro en Claude Code.
+el analisis de la grafica, Ollama con su modelo y el registro en Claude Code y en Codex.
 Despues no hay que tocar nada: si Ollama esta cerrado se abre, si falta el modelo
 se descarga, y si cambias de grafica (otro PC) se vuelve a analizar.
 

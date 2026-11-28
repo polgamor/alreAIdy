@@ -1,9 +1,10 @@
-"""Instala LectorLocal para Claude Code de una vez: doble clic en instalar.bat, o
+"""Instala LectorLocal de una vez: doble clic en instalar.bat, o
 
     python instalar.py
 
 Por orden: el entorno de Python con el paquete mcp, el analisis de la grafica, Ollama
-con su modelo, el registro en Claude Code (para todos tus proyectos) y una prueba final.
+con su modelo, el registro en Claude Code y en Codex (en los que tengas, para todos tus
+proyectos) y una prueba final.
 Se puede repetir sin miedo, por ejemplo al cambiar de PC: lo que ya esta hecho se salta.
 Solo usa la biblioteca estandar de Python.
 """
@@ -23,7 +24,12 @@ NOMBRE = "lectorlocal"
 # Las versiones del paquete mcp con las que funciona el servidor: la 1.x desde la 1.2 (FastMCP) y la 2.x
 # (MCPServer). Una version mayor nueva puede cambiar por dentro: probarla antes de subir el tope.
 MCP_COMPATIBLE = "mcp>=1.2,<3"
-PASOS = 5
+# Codex corta una herramienta a los 300 s si no se le dice otra cosa, y preguntar_a_archivo con un
+# archivo grande tarda minutos: se le da media hora.
+CODEX_ESPERA_SEG = 1800
+INICIO_CODEX = "# >>> LectorLocal: lo escribe su instalador y lo rehace cada vez que se instala"
+FIN_CODEX = "# <<< LectorLocal"
+PASOS = 6
 
 sys.path.insert(0, AQUI)
 import analizar_grafica  # noqa: E402
@@ -83,7 +89,7 @@ def ollama(recomendado: dict) -> None:
                 ultimo = texto
         print(f"\r  {modelo} descargado.{' ' * 30}")
     except Exception as e:
-        print(f"\n  No se ha podido descargar ({e}). LectorLocal lo intentara solo la proxima vez que lo use Claude.")
+        print(f"\n  No se ha podido descargar ({e}). LectorLocal lo intentara solo la proxima vez que lo use tu agente.")
 
 
 def _registrado_igual(salida: str, orden: list) -> bool:
@@ -94,7 +100,8 @@ def _registrado_igual(salida: str, orden: list) -> bool:
     return normal(valor("Command")) == normal(orden[0]) and normal(valor("Args")) == normal(orden[1])
 
 
-def claude_code() -> bool:
+def claude_code():
+    """True si queda registrado, False si no se ha podido y None si no tienes Claude Code."""
     paso(4, "Registro en Claude Code, para todos tus proyectos")
     orden = [PY_VENV, SERVIDOR]
     a_mano = f'claude mcp add {NOMBRE} --scope user -- "{PY_VENV}" "{SERVIDOR}"'
@@ -102,8 +109,9 @@ def claude_code() -> bool:
         (c for c in (os.path.expanduser(r"~\.local\bin\claude.exe"), os.path.expanduser("~/.local/bin/claude"))
          if os.path.isfile(c)), None)
     if not claude:
-        print(f"  No encuentro Claude Code (el comando claude). Cuando lo tengas, ejecuta:\n    {a_mano}")
-        return False
+        print(f"  No tienes Claude Code (o no encuentro el comando claude). Si lo instalas, vuelve a ejecutar "
+              f"el instalador, o a mano:\n    {a_mano}")
+        return None
     ejecutar = lambda *args: subprocess.run([claude, "mcp", *args], capture_output=True, text=True,
                                             encoding="utf-8", errors="replace")
     actual = ejecutar("get", NOMBRE)
@@ -125,8 +133,102 @@ def claude_code() -> bool:
     return True
 
 
+def _texto_toml(valor: str) -> str:
+    """Una cadena de TOML: literal ('...', sin escapes), para que las barras de las rutas de Windows se
+    queden tal cual; si lleva una comilla simple, normal y con sus escapes (los de JSON valen)."""
+    return f"'{valor}'" if "'" not in valor and "\n" not in valor else json.dumps(valor)
+
+
+def bloque_codex() -> list:
+    return [
+        INICIO_CODEX,
+        f"[mcp_servers.{NOMBRE}]",
+        f"command = {_texto_toml(PY_VENV)}",
+        f"args = [{_texto_toml(SERVIDOR)}]",
+        "startup_timeout_sec = 60",
+        f"tool_timeout_sec = {CODEX_ESPERA_SEG}   # preguntar_a_archivo tarda minutos con archivos grandes",
+        FIN_CODEX,
+    ]
+
+
+def config_codex(texto: str) -> str:
+    """El config.toml de Codex con LectorLocal registrado. Quita el bloque de una instalacion anterior y
+    cualquier tabla [mcp_servers.lectorlocal] puesta a mano (dos tablas con el mismo nombre rompen el
+    archivo) y pone el bloque al final. Lo demas queda tal cual, con sus saltos de linea."""
+    salto = "\r\n" if "\r\n" in texto else "\n"
+    tabla = re.compile(rf"^\s*\[\s*mcp_servers\s*\.\s*[\"']?{NOMBRE}[\"']?\s*[.\]]")
+    lineas, en_bloque, en_tabla = [], False, False
+    for linea in texto.split(salto) if texto else []:
+        if linea.strip() == INICIO_CODEX:
+            en_bloque = True
+        if en_bloque:
+            en_bloque = linea.strip() != FIN_CODEX
+            continue
+        if re.match(r"^\s*\[", linea):  # empieza otra tabla
+            en_tabla = tabla.match(linea) is not None
+        if not en_tabla:
+            lineas.append(linea)
+    while lineas and not lineas[-1].strip():
+        lineas.pop()
+    return salto.join(lineas + ([""] if lineas else []) + bloque_codex()) + salto
+
+
+def _error_toml(texto: str):
+    """Por que el texto no es un TOML valido, o None si lo es (o si este Python no trae tomllib: 3.11+)."""
+    try:
+        import tomllib
+    except ImportError:
+        return None
+    try:
+        tomllib.loads(texto)
+        return None
+    except tomllib.TOMLDecodeError as e:
+        return str(e)
+
+
+def codex():
+    """True si queda registrado, False si no se ha podido y None si no tienes Codex. Se escribe en su
+    config.toml porque 'codex mcp add' no deja poner el tiempo de espera."""
+    paso(5, "Registro en Codex, para todos tus proyectos")
+    carpeta = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    if not (shutil.which("codex") or os.path.isdir(carpeta)):
+        print("  No tienes Codex (o no lo encuentro). Si lo instalas, vuelve a ejecutar el instalador.")
+        return None
+    ruta = os.path.join(carpeta, "config.toml")
+    try:
+        with open(ruta, encoding="utf-8-sig", newline="") as f:
+            antes = f.read()
+    except FileNotFoundError:
+        antes = ""
+    a_mano = "\n".join("    " + l for l in bloque_codex()[1:-1])
+    error = _error_toml(antes) if antes.strip() else None
+    if error:
+        print(f"  Tu {ruta} ya tiene un error ({error}), asi que no lo toco. Arreglalo y vuelve a "
+              f"ejecutar el instalador, o anade esto al final a mano:\n{a_mano}")
+        return False
+    nuevo = config_codex(antes)
+    if nuevo == antes:
+        print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta.")
+        return True
+    error = _error_toml(nuevo)
+    if error:
+        print(f"  No he podido registrarlo sin estropear {ruta} ({error}). Anade esto al final a mano:\n{a_mano}")
+        return False
+    os.makedirs(carpeta, exist_ok=True)
+    copia = ruta + ".antes-de-lectorlocal"
+    if antes and not os.path.exists(copia):  # la primera vez, una copia de como estaba
+        with open(copia, "w", encoding="utf-8", newline="") as f:
+            f.write(antes)
+    temporal = ruta + ".tmp"
+    with open(temporal, "w", encoding="utf-8", newline="") as f:
+        f.write(nuevo)
+    os.replace(temporal, ruta)  # de golpe: Codex nunca lee un archivo a medias
+    print(f"  Registrado como '{NOMBRE}' en {ruta}, con hasta {CODEX_ESPERA_SEG // 60} minutos por respuesta.")
+    return True
+
+
 def prueba() -> bool:
-    paso(5, "Prueba: el servidor arranca y responde")
+    paso(6, "Prueba: el servidor arranca y responde")
     p = subprocess.Popen([PY_VENV, SERVIDOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     reloj = threading.Timer(90, p.kill)
     reloj.start()
@@ -165,13 +267,17 @@ def main() -> None:
     entorno()
     recomendado = grafica()
     ollama(recomendado)
-    registrado = claude_code()
+    en_claude, en_codex = claude_code(), codex()
     funciona = prueba()
-    if registrado and funciona:
-        print("\nListo. Abre una conversacion nueva en Claude Code: ya puede usar LectorLocal cuando le haga falta.")
-    else:
-        print("\nHa quedado algo por hacer: mira los mensajes de arriba.")
-        sys.exit(1)
+    agentes = [nombre for nombre, hecho in (("Claude Code", en_claude), ("Codex", en_codex)) if hecho]
+    if funciona and agentes and False not in (en_claude, en_codex):
+        print(f"\nListo. Abre una conversacion nueva en {' o en '.join(agentes)}: ya puede usar LectorLocal "
+              "cuando le haga falta.")
+        return
+    if not agentes and en_claude is None and en_codex is None:
+        print("\nNo he encontrado ni Claude Code ni Codex: instala uno y vuelve a ejecutar el instalador.")
+    print("\nHa quedado algo por hacer: mira los mensajes de arriba.")
+    sys.exit(1)
 
 
 if __name__ == "__main__":

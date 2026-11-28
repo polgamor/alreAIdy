@@ -549,6 +549,91 @@ s._descarga.clear()
 r = s.localizar_en_archivo(api, "algo")
 espera("lo que ve Claude mientras se descarga: 'ESPERA: ...'", r.startswith("ESPERA: LectorLocal esta descargando"), r)
 
+print("\n== Registro en Codex (su config.toml), con media hora de espera por respuesta")
+import tomllib  # noqa: E402
+import instalar  # noqa: E402
+casa_codex = tempfile.mkdtemp()
+codex_antes = os.environ.get("CODEX_HOME")
+os.environ["CODEX_HOME"] = casa_codex
+config_codex = os.path.join(casa_codex, "config.toml")
+
+
+def leer_config():
+    with open(config_codex, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+bueno = {"command": instalar.PY_VENV, "args": [instalar.SERVIDOR], "startup_timeout_sec": 60,
+         "tool_timeout_sec": instalar.CODEX_ESPERA_SEG}
+r = instalar.codex()
+espera("sin config.toml: lo crea con LectorLocal y media hora de espera",
+       r is True and tomllib.loads(leer_config())["mcp_servers"]["lectorlocal"] == bueno, leer_config())
+previo = ('model = "gpt-5"\r\n\r\n[mcp_servers.otro]\r\ncommand = "otro.exe"\r\n\r\n'
+          '[mcp_servers.lectorlocal]\r\ncommand = "C:\\\\viejo\\\\python.exe"\r\nargs = ["viejo.py"]\r\n\r\n'
+          '[mcp_servers.lectorlocal.env]\r\nX = "1"\r\n\r\n[profiles.rapido]\r\nmodel = "o4-mini"\r\n')
+with open(config_codex, "w", encoding="utf-8", newline="") as f:
+    f.write(previo)
+r = instalar.codex()
+texto = leer_config()
+datos = tomllib.loads(texto)
+espera("con uno puesto a mano: lo cambia por el bueno y deja lo demas igual, con los saltos de Windows",
+       r is True and datos["mcp_servers"]["lectorlocal"] == bueno and datos["mcp_servers"]["otro"] == {"command": "otro.exe"}
+       and datos["model"] == "gpt-5" and datos["profiles"]["rapido"] == {"model": "o4-mini"}
+       and "\n" not in texto.replace("\r\n", ""), texto)
+with open(config_codex + ".antes-de-lectorlocal", encoding="utf-8", newline="") as f:
+    espera("la primera vez guarda una copia de como estaba", f.read() == previo)
+antes = leer_config()
+espera("volver a instalar no cambia nada ni duplica el bloque",
+       instalar.codex() is True and leer_config() == antes and antes.count(instalar.INICIO_CODEX) == 1)
+roto = 'model = "gpt-5\n[sin cerrar\n'
+with open(config_codex, "w", encoding="utf-8", newline="") as f:
+    f.write(roto)
+espera("si su config.toml ya estaba roto, no lo toca", instalar.codex() is False and leer_config() == roto)
+ruta_rara = "C:\\Users\\O'Neil\\python.exe"
+espera("una ruta con comilla simple tambien queda bien escrita",
+       tomllib.loads("x = " + instalar._texto_toml(ruta_rara))["x"] == ruta_rara)
+quien, instalar.shutil.which = instalar.shutil.which, lambda nombre: None
+os.environ["CODEX_HOME"] = os.path.join(casa_codex, "no-existe")
+espera("sin Codex: no cuenta como fallo y no crea nada",
+       instalar.codex() is None and not os.path.exists(os.environ["CODEX_HOME"]))
+instalar.shutil.which = quien
+if codex_antes is None:
+    del os.environ["CODEX_HOME"]
+else:
+    os.environ["CODEX_HOME"] = codex_antes
+shutil.rmtree(casa_codex, ignore_errors=True)
+
+
+def instalar_con(en_claude, en_codex, funciona=True):
+    """El final del instalador segun lo que haya salido de cada paso (los pasos, simulados)."""
+    import contextlib
+    import io
+    pasos = ("entorno", "grafica", "ollama", "claude_code", "codex", "prueba")
+    guardados = {n: getattr(instalar, n) for n in pasos}
+    instalar.entorno, instalar.grafica, instalar.ollama = (lambda: None), (lambda: {}), (lambda r: None)
+    instalar.claude_code, instalar.codex, instalar.prueba = (lambda: en_claude), (lambda: en_codex), (lambda: funciona)
+    salida, codigo = io.StringIO(), 0
+    try:
+        with contextlib.redirect_stdout(salida):
+            instalar.main()
+    except SystemExit as e:
+        codigo = e.code
+    finally:
+        for n, f in guardados.items():
+            setattr(instalar, n, f)
+    return codigo, salida.getvalue()
+
+
+for caso, claude, cdx, codigo, dice in [
+    ("solo Claude Code: listo", True, None, 0, "conversacion nueva en Claude Code:"),
+    ("solo Codex: listo, no es un fallo no tener Claude Code", None, True, 0, "conversacion nueva en Codex:"),
+    ("los dos: listo en los dos", True, True, 0, "en Claude Code o en Codex:"),
+    ("ninguno: lo dice y acaba con error", None, None, 1, "ni Claude Code ni Codex"),
+    ("uno ha fallado: acaba con error", False, True, 1, "Ha quedado algo por hacer"),
+]:
+    r = instalar_con(claude, cdx)
+    espera(f"instalador, {caso}", r[0] == codigo and dice in r[1], r)
+
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
 falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
 os.makedirs(os.path.join(falso, "mcp"))
