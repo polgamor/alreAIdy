@@ -20,15 +20,24 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")
 VENV = os.path.join(AQUI, ".venv")
 PY_VENV = os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
-NOMBRE = "lectorlocal"
+
+
+def _nombre() -> str:
+    """El nombre con el que se registra: 'lectorlocal', u otro con LECTORLOCAL_NOMBRE, para probar una
+    instalacion nueva sin tocar la que ya hay. Solo letras, numeros, '-' y '_'."""
+    nombre = os.environ.get("LECTORLOCAL_NOMBRE", "").strip()
+    return nombre if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", nombre) else "lectorlocal"
+
+
+NOMBRE = _nombre()
 # Las versiones del paquete mcp con las que funciona el servidor: la 1.x desde la 1.2 (FastMCP) y la 2.x
 # (MCPServer). Una version mayor nueva puede cambiar por dentro: probarla antes de subir el tope.
 MCP_COMPATIBLE = "mcp>=1.2,<3"
 # Codex corta una herramienta a los 300 s si no se le dice otra cosa, y preguntar_a_archivo con un
 # archivo grande tarda minutos: se le da media hora.
 CODEX_ESPERA_SEG = 1800
-INICIO_CODEX = "# >>> LectorLocal: lo escribe su instalador y lo rehace cada vez que se instala"
-FIN_CODEX = "# <<< LectorLocal"
+INICIO_CODEX = f"# >>> LectorLocal ({NOMBRE}): lo escribe su instalador y lo rehace cada vez que se instala"
+FIN_CODEX = f"# <<< LectorLocal ({NOMBRE})"
 PASOS = 6
 
 sys.path.insert(0, AQUI)
@@ -92,12 +101,40 @@ def ollama(recomendado: dict) -> None:
         print(f"\n  No se ha podido descargar ({e}). LectorLocal lo intentara solo la proxima vez que lo use tu agente.")
 
 
+def preguntar(texto: str, defecto: bool) -> bool:
+    """Si o no. Sin nadie delante (sin consola) vale el defecto, salvo con LECTORLOCAL_SI=1, que es si."""
+    if os.environ.get("LECTORLOCAL_SI") == "1":
+        return True
+    if not sys.stdin or not sys.stdin.isatty():
+        return defecto
+    try:
+        respuesta = input(f"  {texto} ({'S/n' if defecto else 's/N'}) ").strip().lower()
+    except EOFError:
+        return defecto
+    return defecto if not respuesta else respuesta in ("s", "si", "y", "yes")
+
+
+def _otra_instalacion(servidor: str):
+    """Si el servidor registrado es de otra carpeta de LectorLocal que sigue existiendo (por ejemplo, la
+    de desarrollo), esa carpeta: no se cambia sin preguntar. Si es esta, o ya no existe, None."""
+    servidor = (servidor or "").strip().strip('"')
+    if not servidor:
+        return None
+    ruta = os.path.abspath(servidor)
+    if os.path.normcase(ruta) == os.path.normcase(os.path.abspath(SERVIDOR)) or not os.path.isfile(ruta):
+        return None
+    return os.path.dirname(ruta)
+
+
+def _campo(salida: str, clave: str) -> str:
+    """Un campo de lo que escribe 'claude mcp get' ('Command: ...', 'Args: ...')."""
+    m = re.search(rf"^\s*{clave}:\s*(.+?)\s*$", salida, re.M)
+    return m.group(1) if m else ""
+
+
 def _registrado_igual(salida: str, orden: list) -> bool:
-    def valor(clave):
-        m = re.search(rf"^\s*{clave}:\s*(.+?)\s*$", salida, re.M)
-        return m.group(1) if m else ""
     normal = lambda ruta: os.path.normcase(os.path.normpath(ruta.strip('"')))
-    return normal(valor("Command")) == normal(orden[0]) and normal(valor("Args")) == normal(orden[1])
+    return normal(_campo(salida, "Command")) == normal(orden[0]) and normal(_campo(salida, "Args")) == normal(orden[1])
 
 
 def claude_code():
@@ -118,7 +155,11 @@ def claude_code():
     if actual.returncode == 0 and _registrado_igual(actual.stdout, orden):
         print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta.")
     else:
-        if actual.returncode == 0:  # registrado desde otra carpeta o con otro Python: se rehace
+        if actual.returncode == 0:  # registrado desde otra carpeta o con otro Python
+            otra = _otra_instalacion(_campo(actual.stdout, "Args"))
+            if otra and not preguntar(f"Ya tienes '{NOMBRE}' en Claude Code, desde {otra}. Lo cambio a {AQUI}?", False):
+                print(f"  Lo dejo como estaba: Claude Code sigue usando el de {otra}.")
+                return True
             ejecutar("remove", NOMBRE, "--scope", "user")
         r = ejecutar("add", NOMBRE, "--scope", "user", "--", *orden)
         if r.returncode != 0:
@@ -186,6 +227,16 @@ def _error_toml(texto: str):
         return str(e)
 
 
+def _servidor_en_codex(texto: str) -> str:
+    """El servidor_mcp.py que tiene registrado Codex con este nombre, o '' (tampoco si no hay tomllib)."""
+    try:
+        import tomllib
+        args = tomllib.loads(texto).get("mcp_servers", {}).get(NOMBRE, {}).get("args") or [""]
+        return str(args[0])
+    except Exception:
+        return ""
+
+
 def codex():
     """True si queda registrado, False si no se ha podido y None si no tienes Codex. Se escribe en su
     config.toml porque 'codex mcp add' no deja poner el tiempo de espera."""
@@ -209,6 +260,10 @@ def codex():
     nuevo = config_codex(antes)
     if nuevo == antes:
         print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta.")
+        return True
+    otra = _otra_instalacion(_servidor_en_codex(antes))
+    if otra and not preguntar(f"Ya tienes '{NOMBRE}' en Codex, desde {otra}. Lo cambio a {AQUI}?", False):
+        print(f"  Lo dejo como estaba: Codex sigue usando el de {otra}.")
         return True
     error = _error_toml(nuevo)
     if error:

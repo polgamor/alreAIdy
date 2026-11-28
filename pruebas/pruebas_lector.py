@@ -634,6 +634,77 @@ for caso, claude, cdx, codigo, dice in [
     r = instalar_con(claude, cdx)
     espera(f"instalador, {caso}", r[0] == codigo and dice in r[1], r)
 
+print("\n== Instalar sin pisar otra instalacion (por ejemplo, la de desarrollo)")
+import importlib  # noqa: E402
+import io  # noqa: E402
+os.environ["LECTORLOCAL_NOMBRE"] = "lectorlocal-prueba"
+espera("con LECTORLOCAL_NOMBRE se registra con otro nombre", instalar._nombre() == "lectorlocal-prueba")
+importlib.reload(instalar)
+con_prueba = instalar.config_codex("")  # el bloque de Codex de una instalacion de prueba
+os.environ["LECTORLOCAL_NOMBRE"] = "mal nombre!"
+espera("un nombre raro no vale: se queda 'lectorlocal'", instalar._nombre() == "lectorlocal")
+del os.environ["LECTORLOCAL_NOMBRE"]
+importlib.reload(instalar)
+servidores = tomllib.loads(instalar.config_codex(con_prueba))["mcp_servers"]
+espera("en Codex, la de prueba y la de siempre conviven: cada una con su bloque",
+       set(servidores) == {"lectorlocal", "lectorlocal-prueba"}, servidores)
+stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
+espera("sin nadie delante, preguntar se queda con lo que diga por defecto",
+       instalar.preguntar("x", False) is False and instalar.preguntar("x", True) is True)
+os.environ["LECTORLOCAL_SI"] = "1"
+espera("con LECTORLOCAL_SI=1 (el -Si del comando), preguntar dice que si", instalar.preguntar("x", False) is True)
+del os.environ["LECTORLOCAL_SI"]
+otra_copia = tempfile.mkdtemp()  # otra carpeta de LectorLocal, como la de desarrollo
+servidor_otro = os.path.join(otra_copia, "servidor_mcp.py")
+open(servidor_otro, "w").close()
+espera("una carpeta de LectorLocal que existe y no es esta: es otra instalacion",
+       instalar._otra_instalacion(servidor_otro) == os.path.abspath(otra_copia))
+espera("esta misma, una que ya no existe o ninguna: no lo es",
+       (instalar._otra_instalacion(instalar.SERVIDOR), instalar._otra_instalacion(os.path.join(otra_copia, "no.py")),
+        instalar._otra_instalacion("")) == (None, None, None))
+
+llamadas_claude = []
+
+
+def claude_falso(orden, **kw):  # 'claude mcp ...': lo tiene registrado desde la otra carpeta
+    llamadas_claude.append(orden[1:3])
+    salida = f"Command: {sys.executable}\nArgs: {servidor_otro}\n" if orden[1:3] == ["mcp", "get"] else ""
+    return subprocess.CompletedProcess(orden, 0, stdout=salida, stderr="")
+
+
+quien, ejecutar_de_verdad = instalar.shutil.which, instalar.subprocess.run
+instalar.shutil.which, instalar.subprocess.run = (lambda nombre: "claude.exe"), claude_falso
+r = instalar.claude_code()
+espera("Claude Code con lectorlocal desde otra carpeta: sin nadie delante, lo deja como estaba",
+       r is True and ["mcp", "remove"] not in llamadas_claude and ["mcp", "add"] not in llamadas_claude, llamadas_claude)
+llamadas_claude.clear()
+os.environ["LECTORLOCAL_SI"] = "1"
+r = instalar.claude_code()
+espera("y si se le dice que si, lo cambia a esta carpeta",
+       r is True and ["mcp", "remove"] in llamadas_claude and ["mcp", "add"] in llamadas_claude, llamadas_claude)
+del os.environ["LECTORLOCAL_SI"]
+instalar.shutil.which, instalar.subprocess.run = quien, ejecutar_de_verdad
+
+casa_codex = tempfile.mkdtemp()
+os.environ["CODEX_HOME"] = casa_codex
+config_codex = os.path.join(casa_codex, "config.toml")
+de_otra = f"[mcp_servers.lectorlocal]\ncommand = 'python.exe'\nargs = ['{servidor_otro}']\n"
+with open(config_codex, "w", encoding="utf-8", newline="") as f:
+    f.write(de_otra)
+r = instalar.codex()
+espera("Codex con lectorlocal desde otra carpeta: sin nadie delante, lo deja como estaba",
+       r is True and leer_config() == de_otra, leer_config())
+shutil.rmtree(otra_copia, ignore_errors=True)
+r = instalar.codex()
+espera("si esa carpeta ya no existe, lo cambia por esta sin preguntar",
+       r is True and tomllib.loads(leer_config())["mcp_servers"]["lectorlocal"]["args"] == [instalar.SERVIDOR], leer_config())
+sys.stdin = stdin_antes
+if codex_antes is None:
+    del os.environ["CODEX_HOME"]
+else:
+    os.environ["CODEX_HOME"] = codex_antes
+shutil.rmtree(casa_codex, ignore_errors=True)
+
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
 falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
 os.makedirs(os.path.join(falso, "mcp"))
