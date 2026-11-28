@@ -265,6 +265,38 @@ r = s.preguntar_a_archivo(api, "cuando no se presta un libro?")
 espera("preguntar: la nota cita mal, Python la corrige, la respuesta la copia bien y lo dice",
        f"[L{deuda}]" in r and f"[L{deuda + 9}]" not in r and "Python ha corregido 1 cita" in r and "AVISO" not in r, r)
 
+print("\n== Lo que lee el agente vale para Claude Code y para Codex")
+for nombre, funcion in sorted(s.mcp.herramientas.items()):
+    doc = funcion.__doc__ or ""
+    espera(f"{nombre}: si explica como leer un trozo, lo explica para los dos",
+           "Read" not in doc or ("Claude Code" in doc and "Codex" in doc), doc[:300])
+espera("mapa_archivo: al final dice como leer un rango en los dos", "Codex" in s.mapa_archivo(api).splitlines()[-1])
+
+
+def ollama_marca(cada):
+    """Un Ollama falso que senala una de cada 'cada' lineas de cada bloque (con 1, el bloque entero)."""
+    def responder(ruta, datos):
+        m = re.search(r"\(de la (\d+) a la (\d+)\)", datos["prompt"])
+        if not m:  # la segunda pasada, la que afina los tramos largos: no se aclara
+            respuesta = "NINGUNA"
+        elif cada == 1:
+            respuesta = f"{m.group(1)}-{m.group(2)}"
+        else:
+            respuesta = ", ".join(str(n) for n in range(int(m.group(1)), int(m.group(2)) + 1) if n % cada == 0)
+        return {"response": respuesta or "NINGUNA", "prompt_eval_count": len(datos["prompt"]) // 3,
+                "done_reason": "stop"}
+    return responder
+
+
+s._post = ollama_marca(1)
+r = s.localizar_en_archivo(api, "todo")
+espera("localizar: si un rango es demasiado largo, dice como leer el resto en los dos",
+       "rango largo" in r and "Codex" in r, r[-300:])
+s._post = ollama_marca(50)  # unos 340 rangos: el doble de lo que cabe
+r = s.localizar_en_archivo(DATOS, "una de cada cincuenta")
+espera("localizar: si no cabe todo, dice como leer lo que falta en los dos", "tope de salida" in r and "Codex" in r,
+       r[-300:])
+
 print("\n== Truncado y cache de Ollama")
 cuenta = {"n": 0}
 def cache_falsa(ruta, datos):
