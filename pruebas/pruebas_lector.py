@@ -808,5 +808,18 @@ espera("sin el paquete mcp: dice que falta y que lo arregla el instalador",
        codigo != 0 and "falta el paquete mcp" in error and "instalar" in error, (codigo, error))
 shutil.rmtree(falso, ignore_errors=True)
 
+
+def timeout_con(valor):
+    """El TIMEOUT con el que arranca el servidor si LECTOR_TIMEOUT vale esto (o el error, si no arranca)."""
+    entorno = dict(os.environ, LECTOR_TIMEOUT=valor, PYTHONPATH=os.pathsep.join([os.path.join(AQUI, "stub"), LECTOR]))
+    p = subprocess.run([sys.executable, "-B", "-c", "import servidor_mcp; print(servidor_mcp.TIMEOUT)"],
+                       capture_output=True, text=True, env=entorno, stdin=subprocess.DEVNULL, timeout=60)
+    return p.stdout.strip() if p.returncode == 0 else p.stderr.strip()[-200:]
+
+
+valores = {v: timeout_con(v) for v in ("900", "diez", "", "0", "-5")}
+espera("LECTOR_TIMEOUT: un numero lo usa; texto, vacio, 0 o negativo no impiden arrancar (usa 600)",
+       valores == {"900": "900", "diez": "600", "": "600", "0": "600", "-5": "600"}, valores)
+
 print(f"\nRESULTADO: {ok} OK, {ko} fallos")
 sys.exit(1 if ko else 0)

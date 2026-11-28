@@ -55,8 +55,19 @@ except ImportError:
 
 mcp = MCPServer("LectorLocal")
 
+
+def _entero(valor, defecto: int) -> int:
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return defecto
+
+
 OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://localhost:11434").rstrip("/")
-TIMEOUT = int(os.environ.get("LECTOR_TIMEOUT", "600"))
+# Un LECTOR_TIMEOUT mal puesto (texto, vacio, 0 o negativo) no puede dejar el servidor sin arrancar.
+TIMEOUT = _entero(os.environ.get("LECTOR_TIMEOUT"), 600)
+if TIMEOUT <= 0:
+    TIMEOUT = 600
 # Modelo, ventana y bloques a la vez: salen de proyecto.yaml en cada llamada (ver
 # _aplicar_ajustes). Estos valores son para cuando no hay nada: una grafica de 8 GB.
 MODELO = "qwen2.5-coder:7b"
@@ -597,13 +608,6 @@ def _fallo(e: ErrorLector) -> str:
 
 _revisada = False  # la grafica se mira una vez por arranque del servidor
 _descarga = {}     # el modelo que se esta bajando: modelo, estado, porcentaje, error, terminada
-
-
-def _entero(valor, defecto: int) -> int:
-    try:
-        return int(valor)
-    except (TypeError, ValueError):
-        return defecto
 
 
 def _descargar_en_segundo_plano(modelo: str) -> None:
