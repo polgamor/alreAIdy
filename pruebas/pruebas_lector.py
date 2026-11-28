@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -515,6 +516,33 @@ s.ollama_local = OllamaSimulado(abierto=True, tiene=())
 s._descarga.clear()
 r = s.localizar_en_archivo(api, "algo")
 espera("lo que ve Claude mientras se descarga: 'ESPERA: ...'", r.startswith("ESPERA: LectorLocal esta descargando"), r)
+
+print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
+falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
+os.makedirs(os.path.join(falso, "mcp"))
+open(os.path.join(falso, "mcp", "__init__.py"), "w").close()
+os.makedirs(os.path.join(falso, "mcp-3.0.0.dist-info"))
+with open(os.path.join(falso, "mcp-3.0.0.dist-info", "METADATA"), "w") as f:
+    f.write("Metadata-Version: 2.1\nName: mcp\nVersion: 3.0.0\n")
+
+
+def arrancar(*rutas):
+    """El servidor de verdad, sin los paquetes del entorno (-S) y solo con las rutas que se le pasan."""
+    entorno = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    if rutas:
+        entorno["PYTHONPATH"] = os.pathsep.join(rutas)
+    p = subprocess.run([sys.executable, "-S", os.path.join(LECTOR, "servidor_mcp.py")], capture_output=True,
+                       text=True, env=entorno, stdin=subprocess.DEVNULL, timeout=60)
+    return p.returncode, p.stderr.strip()
+
+
+codigo, error = arrancar(falso)
+espera("con un mcp que no sirve (3.0.0): dice la version, cual hace falta y que lo arregla el instalador",
+       codigo != 0 and "mcp 3.0.0" in error and "no sirve" in error and "instalar" in error, (codigo, error))
+codigo, error = arrancar()
+espera("sin el paquete mcp: dice que falta y que lo arregla el instalador",
+       codigo != 0 and "falta el paquete mcp" in error and "instalar" in error, (codigo, error))
+shutil.rmtree(falso, ignore_errors=True)
 
 print(f"\nRESULTADO: {ok} OK, {ko} fallos")
 sys.exit(1 if ko else 0)

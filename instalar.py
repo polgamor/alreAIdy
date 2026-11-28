@@ -20,6 +20,9 @@ SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")
 VENV = os.path.join(AQUI, ".venv")
 PY_VENV = os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
 NOMBRE = "lectorlocal"
+# Las versiones del paquete mcp con las que funciona el servidor: la 1.x desde la 1.2 (FastMCP) y la 2.x
+# (MCPServer). Una version mayor nueva puede cambiar por dentro: probarla antes de subir el tope.
+MCP_COMPATIBLE = "mcp>=1.2,<3"
 PASOS = 5
 
 sys.path.insert(0, AQUI)
@@ -39,9 +42,11 @@ def entorno() -> None:
     if not os.path.isfile(PY_VENV):
         print("  Creando el entorno .venv ...")
         subprocess.run([sys.executable, "-m", "venv", VENV], check=True)
-    if subprocess.run([PY_VENV, "-c", "import mcp"], capture_output=True).returncode != 0:
-        print("  Instalando el paquete mcp (cosa de un minuto) ...")
-        subprocess.run([PY_VENV, "-m", "pip", "install", "--disable-pip-version-check", "-q", "mcp"], check=True)
+    hay_mcp = subprocess.run([PY_VENV, "-c", "import mcp"], capture_output=True).returncode == 0
+    print("  Comprobando la version del paquete mcp ..." if hay_mcp
+          else "  Instalando el paquete mcp (cosa de un minuto) ...")
+    # Siempre con el tope: si ya hay una version que sirve no se toca; si hay una que no, se cambia
+    subprocess.run([PY_VENV, "-m", "pip", "install", "--disable-pip-version-check", "-q", MCP_COMPATIBLE], check=True)
     version = subprocess.run([PY_VENV, "-c", "import importlib.metadata as m; print(m.version('mcp'))"],
                              capture_output=True, text=True).stdout.strip()
     print(f"  Listo: mcp {version} en {VENV}")

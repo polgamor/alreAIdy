@@ -43,9 +43,15 @@ try:
 except ImportError:
     try:  # SDK 1.x: la misma clase se llamaba FastMCP
         from mcp.server.fastmcp import FastMCP as MCPServer
-    except ImportError:  # registrado con un Python sin el paquete: lo arregla el instalador
-        sys.exit("LectorLocal: a este Python le falta el paquete mcp. Ejecuta instalar.bat "
-                 "(o python instalar.py) en la carpeta de LectorLocal.")
+    except ImportError:  # sin el paquete, o con una version que no sirve: lo arregla el instalador
+        import importlib.metadata
+        try:
+            problema = (f"el paquete mcp {importlib.metadata.version('mcp')} de este Python no sirve "
+                        "(hace falta una 1.x desde la 1.2, o una 2.x)")
+        except importlib.metadata.PackageNotFoundError:
+            problema = "a este Python le falta el paquete mcp"
+        sys.exit(f"LectorLocal: {problema}. Ejecuta instalar.bat (o python instalar.py) en la carpeta "
+                 "de LectorLocal: lo deja bien.")
 
 mcp = MCPServer("LectorLocal")
 
