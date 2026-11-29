@@ -199,7 +199,7 @@ espera("el mapa se calcula una vez: el mapa y dos busquedas en el mismo archivo 
        len(calculos) == 1 and "(en: def uno():" in r, (calculos, r))
 with open(recordado, "w") as f:
     f.write("def dos():\n    return 2\n\n\ndef tres():\n    return 3\n")
-r = s.buscar_en_archivo(recordado, "return 3", lineas_contexto=0)
+r = s.buscar_en_archivo(recordado, "return 3")
 espera("si el archivo cambia, el mapa se rehace (y la busqueda dice la funcion nueva)",
        len(calculos) == 2 and "(en: def tres():" in r, (calculos, r))
 for i in range(s.MAPAS_GUARDADOS + 5):
@@ -253,6 +253,16 @@ espera("preguntar: la cita inventada [L99999] sale marcada con '?' y avisa",
 espera("preguntar: las citas buenas quedan sin marcar", re.search(r"\[L\d+\](?!\?)", r) is not None)
 espera("preguntar: los bloques sin nada que ver (NADA) no llegan a la fusion",
        "NADA" not in [p for p in llamadas if "NOTAS SOBRE CADA PARTE" in p][-1])
+dos_funciones = os.path.join(GENERADOS, "dos_funciones.php")
+with open(dos_funciones, "w", encoding="utf-8") as f:
+    # el contexto de 2 lineas antes de L8 empieza en L6, el cierre de uno()
+    f.write("<?php\nfunction uno()\n{\n    $x = 1;\n    return $x;\n}\nfunction dos() {\n    return cupo();\n}\n")
+r = s.buscar_en_archivo(dos_funciones, "cupo")
+espera("buscar: la funcion es la de la linea encontrada, no la de las lineas de contexto de antes (que son de otra)",
+       "(en: function dos(), L7-L9)" in r and "function uno" not in r, r)
+r = s.localizar_en_archivo(dos_funciones, "donde se mira el cupo?")
+espera("localizar: igual, la funcion de la linea senalada", "(en: function dos(), L7-L9)" in r
+       and "function uno" not in r, r)
 s.CHARS_POR_BLOQUE = 100000
 r = s.preguntar_a_archivo(api, "que hace?")
 espera("archivo de un bloque -> una sola llamada y respuesta con cita valida",

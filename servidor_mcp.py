@@ -937,7 +937,9 @@ def buscar_en_archivo(
         salida = [f"{len(aciertos)} lineas ({ocurrencias} apariciones) coinciden con {patron!r} en {ruta}"
                   + (f"; se muestran las {len(mostrados)} primeras" if len(mostrados) < len(aciertos) else "")]
         for a, b in _unir([(n, n) for n in mostrados], max(0, min(lineas_contexto, 10)), len(lineas)):
-            salida.append(f"\n{_rango(a, b)}{_donde(entradas, a)}")
+            # la funcion de la primera linea que coincide, no la del contexto de antes (que puede ser otra)
+            primera = next(n for n in range(a, b + 1) if n in marcadas)
+            salida.append(f"\n{_rango(a, b)}{_donde(entradas, primera)}")
             for n in range(a, b + 1):
                 salida.append(f"{'>' if n in marcadas else ' '}{n}| {_recorte(lineas[n - 1], regex)}")
         return "\n".join(salida)
@@ -1041,7 +1043,9 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:  # 
         partes, usados, pendientes = [], 0, []
         for a, b in rangos:
             hasta = min(b, a + MAX_LINEAS_POR_RANGO - 1)
-            texto = f"{_rango(a, b)}{_donde(entradas, a)}\n" + "\n".join(
+            # la funcion de la primera linea senalada, no la del contexto de antes (que puede ser otra)
+            primera = min((x for x, _ in afinados if a <= x <= b), default=a)
+            texto = f"{_rango(a, b)}{_donde(entradas, primera)}\n" + "\n".join(
                 f"{n}| {_recorte(lineas[n - 1])}" for n in range(a, hasta + 1))
             if hasta < b:
                 texto += (f"\n... (rango largo: faltan L{hasta + 1}-L{b}; si las necesitas, leelas aparte: "
