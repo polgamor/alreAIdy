@@ -186,7 +186,11 @@ espera("volcado SQL: junta las INSERT seguidas de la misma tabla", "(500 sentenc
 log = archivo("app.log", ("2026-11-14 10:00 INFO arranca\n" * 50 + "2026-11-14 10:01 ERROR fallo\n"
                           + "2026-11-14 10:02 WARNING lento\n").encode())
 m = s.mapa_archivo(log)
-espera("log: cuenta las lineas de ERROR y AVISO con la primera", "ERROR: 1 lineas (la primera, L51)" in m, m)
+espera("log: cuenta las lineas de ERROR y AVISO con la primera",
+       "ERROR: 1 lineas (la primera, L51)" in m and "AVISO: 1 lineas (la primera, L52)" in m, m)
+codigo = archivo("errores.py", b'ERROR = "algo ha fallado"\n\n\ndef avisar():\n    raise ValueError(ERROR)\n')
+m = s.mapa_archivo(codigo)
+espera("en codigo no busca niveles de log (aunque salga la palabra ERROR)", "Niveles de log" not in m, m)
 
 print("\n== Ollama falso: localizar_en_archivo y preguntar_a_archivo")
 llamadas = []

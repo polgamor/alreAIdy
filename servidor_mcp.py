@@ -846,10 +846,12 @@ def mapa_archivo(ruta: str) -> str:
         if lenguaje == "csv":
             cabecera += f"\nColumnas (primera linea): {_corto(lineas[0], 300)}"
         avisos = []
-        for nombre, patron in (("ERROR", r"\b(?:ERROR|FATAL|CRITICAL)\b"), ("AVISO", r"\b(?:WARN|WARNING)\b")):
-            encontradas = [i for i, l in enumerate(lineas) if re.search(patron, l)]
-            if encontradas and lenguaje in ("log", "texto"):
-                avisos.append(f"{nombre}: {len(encontradas)} lineas (la primera, L{encontradas[0] + 1})")
+        if lenguaje in ("log", "texto"):  # solo aqui se ensenan: en codigo o JSON seria recorrerlo entero para nada
+            for nombre, patron in (("ERROR", r"\b(?:ERROR|FATAL|CRITICAL)\b"), ("AVISO", r"\b(?:WARN|WARNING)\b")):
+                regex = re.compile(patron)
+                encontradas = [i for i, l in enumerate(lineas) if regex.search(l)]
+                if encontradas:
+                    avisos.append(f"{nombre}: {len(encontradas)} lineas (la primera, L{encontradas[0] + 1})")
         if avisos:
             cabecera += "\nNiveles de log: " + "; ".join(avisos)
         entradas = _mapa(lineas, lenguaje)
