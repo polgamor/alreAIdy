@@ -246,6 +246,30 @@ antes = len(llamadas)
 r = s.localizar_en_archivo(api, "texto de error", filtro=r"cupo")
 leidos = len(llamadas) - antes
 espera("con filtro solo lee los bloques que lo cumplen", 0 < leidos < len(s._bloques(lineas_api)), leidos)
+# Archivos que tardarian demasiado: con un tope de 3 s y 6 s por bloque, api.php (varios bloques) no cabe
+limite_antes, s.LIMITE_IA_MIN, s.LENTITUD = s.LIMITE_IA_MIN, 0.05, 1.0
+s._ritmo.clear()
+antes = len(llamadas)
+r = s.localizar_en_archivo(api, "donde se elige el texto de error?")
+r2 = s.preguntar_a_archivo(api, "de donde sale el texto de error?")
+r3 = s.localizar_en_archivo(api, "texto de error", filtro=".")
+espera("si tardaria demasiado no empieza (ni llama a la IA) y dice cuanto tardaria y que usar en su lugar",
+       len(llamadas) == antes and all(x.startswith("AVISO: no he empezado") for x in (r, r2, r3))
+       and "buscar_en_archivo" in r and "filtro" in r and "leer_todo=true" in r and "minuto" in r, r)
+espera("si ya lleva filtro, pide uno mas concreto", "filtro mas concreto" in r3 and "filtro mas concreto" not in r, r3)
+r = s.localizar_en_archivo(api, "donde se elige el texto de error?", leer_todo=True)
+espera("con leer_todo=true lo lee igualmente", "nada generado" in r and len(llamadas) > antes, r[:200])
+r = s.localizar_en_archivo(api, "donde se elige el texto de error?")
+espera("despues de leer, usa el ritmo medido en este PC (aqui, el Ollama falso, rapidisimo) y ya no avisa",
+       0 < s._ritmo["localizar"] < 1 and "nada generado" in r, (s._ritmo, r[:200]))
+s.LIMITE_IA_MIN = limite_antes
+s._ritmo.clear()
+s.LENTITUD = 2.0
+espera("con parte de la IA en el procesador (LENTITUD 2) calcula el doble", s._estimar("preguntar", 6) == 120.0,
+       s._estimar("preguntar", 6))
+s.LENTITUD = 1.0
+espera("dice el tiempo en minutos o en horas", (s._duracion(30), s._duracion(45 * 60), s._duracion(4 * 3600))
+       == ("un minuto", "unos 45 minutos", "unas 4 horas"), (s._duracion(30), s._duracion(45 * 60)))
 r = s.preguntar_a_archivo(api, "de donde sale el texto de error?")
 print(r)
 espera("preguntar: la cita inventada [L99999] sale marcada con '?' y avisa",

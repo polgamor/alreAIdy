@@ -58,6 +58,8 @@ Mientras la IA trabaja, y hasta 5 minutos después, ocupa unos 5 GB de la gráfi
 
 Lee archivos de texto de hasta 50 MB: código, JSON, YAML, Markdown, logs, CSV… Los PDF o los documentos de Word hay que pasarlos antes a texto. Las dos primeras herramientas no necesitan la IA: funcionan aunque no tengas Ollama.
 
+La IA lee unos 13 KB cada pocos segundos, así que con archivos enormes calcula antes cuánto tardaría. Si pasa de 10 minutos, no empieza: le dice a tu agente cuánto tardaría y qué usar en su lugar (la búsqueda, o `localizar_en_archivo` con un filtro, que solo lee las partes que lo cumplen).
+
 ## Qué sale de tu PC
 
 - **Tus archivos, no.** LectorLocal los lee en tu PC y la IA funciona en tu gráfica.
