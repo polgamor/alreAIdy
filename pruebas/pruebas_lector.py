@@ -124,6 +124,23 @@ espera("api.php: la clase Rutas y sus dos metodos, dentro de ella",
        len(clase) == 1 and len(metodos) == 2 and all(clase[0].ini < m.ini and m.fin < clase[0].fin for m in metodos),
        (clase, metodos))
 
+print("\n== Recorrido del codigo: llaves dentro de cadenas, comentarios y casos raros")
+for caso, lenguaje, codigo, cierre, dentro in [
+    ("una llave dentro de una cadena con comilla escapada no cuenta", "javascript",
+     ['const s = "a \\" { b";', "function f() {", "  return 1;", "}"], {1: 3}, set()),
+    ("un comentario /* */ de varias lineas con llaves no cuenta", "javascript",
+     ["/* {", " } */", "function g() {", "}"], {2: 3}, {1}),
+    ("una cadena `...` de varias lineas con llaves no cuenta", "javascript",
+     ["const t = `a {", "b }`;", "if (x) {", "}"], {2: 3}, {1}),
+    ("Rust: 'a es un tiempo de vida (no abre una cadena)", "rust",
+     ["fn f<'a>(x: &'a str) -> &'a str {", "    x", "}"], {0: 2}, set()),
+    ("Rust: '{' es un caracter (la llave no cuenta)", "rust", ["fn g() {", "    let c = '{';", "}"], {0: 2}, set()),
+    ("CSS: // no es un comentario (url(//cdn/...))", "css", ["a {", "  background: url(//cdn/x.png);", "}"], {0: 2}, set()),
+    ("PHP: # es un comentario", "php", ["# {", "function h() {", "}"], {1: 2}, set()),
+]:
+    c, _, d = s._estructura(codigo, lenguaje)
+    espera(caso, (c, d) == (cierre, dentro), (c, d))
+
 print("\n== Salida de mapa_archivo (muestras)")
 for nombre in ("api.php", "Catalogo.jsx", "estilos.css", "NOTAS.md", "carga_masiva.txt", "bundle.min.js", "datos.json"):
     ruta = next((a for a in ARCHIVOS if os.path.basename(a) == nombre), None)
