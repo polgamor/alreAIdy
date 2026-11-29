@@ -188,6 +188,25 @@ log = archivo("app.log", ("2026-11-14 10:00 INFO arranca\n" * 50 + "2026-11-14 1
 m = s.mapa_archivo(log)
 espera("log: cuenta las lineas de ERROR y AVISO con la primera",
        "ERROR: 1 lineas (la primera, L51)" in m and "AVISO: 1 lineas (la primera, L52)" in m, m)
+calculos = []
+mapa_real = s._mapa
+s._mapa = lambda lineas, lenguaje: calculos.append(lenguaje) or mapa_real(lineas, lenguaje)
+recordado = archivo("recordado.py", b"def uno():\n    return 1\n")
+s.mapa_archivo(recordado)
+s.buscar_en_archivo(recordado, "return")
+r = s.buscar_en_archivo(recordado, "uno")
+espera("el mapa se calcula una vez: el mapa y dos busquedas en el mismo archivo lo reutilizan",
+       len(calculos) == 1 and "(en: def uno():" in r, (calculos, r))
+with open(recordado, "w") as f:
+    f.write("def dos():\n    return 2\n\n\ndef tres():\n    return 3\n")
+r = s.buscar_en_archivo(recordado, "return 3", lineas_contexto=0)
+espera("si el archivo cambia, el mapa se rehace (y la busqueda dice la funcion nueva)",
+       len(calculos) == 2 and "(en: def tres():" in r, (calculos, r))
+for i in range(s.MAPAS_GUARDADOS + 5):
+    s.mapa_archivo(archivo(f"muchos{i}.py", f"def f{i}():\n    pass\n".encode()))
+espera(f"no se acumulan mapas: como mucho los de {s.MAPAS_GUARDADOS} archivos", len(s._mapas) == s.MAPAS_GUARDADOS,
+       len(s._mapas))
+s._mapa = mapa_real
 codigo = archivo("errores.py", b'ERROR = "algo ha fallado"\n\n\ndef avisar():\n    raise ValueError(ERROR)\n')
 m = s.mapa_archivo(codigo)
 espera("en codigo no busca niveles de log (aunque salga la palabra ERROR)", "Niveles de log" not in m, m)

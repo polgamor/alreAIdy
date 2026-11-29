@@ -133,6 +133,9 @@ def _lenguaje(ruta: str) -> str:
     return LENGUAJES.get(os.path.splitext(ruta)[1].lower(), "texto")
 
 
+_firmas = {}  # ruta -> (tamano, fecha de modificacion) de la ultima vez que se leyo: para saber si ha cambiado
+
+
 def _leer(ruta: str):
     """Lee un archivo de texto y lo parte en lineas con la misma numeracion que
     un editor (y que los agentes al leerlo): solo cuentan los saltos de linea."""
@@ -145,11 +148,13 @@ def _leer(ruta: str):
     if not os.path.isfile(ruta):
         raise ErrorLector(f"no existe el archivo {ruta} (pasa la ruta completa)")
     try:
-        tamano = os.path.getsize(ruta)
+        estado = os.stat(ruta)  # antes de leer: si el archivo cambia mientras, la firma es la de antes
+        tamano = estado.st_size
         if tamano > MAX_BYTES:
             raise ErrorLector(f"{ruta} ocupa {tamano // 2**20} MB y el tope es {MAX_BYTES // 2**20} MB")
         with open(ruta, "rb") as f:
             datos = f.read()
+        _firmas[ruta] = (estado.st_size, estado.st_mtime_ns)
     except PermissionError:
         raise ErrorLector(f"no puedo abrir {ruta}: no hay permiso para leerlo, o otro programa lo tiene bloqueado")
     except OSError as e:
@@ -524,6 +529,30 @@ def _mapa(lineas: list, lenguaje: str) -> list:
     return _mapa_texto(lineas)
 
 
+MAPAS_GUARDADOS = 20  # archivos cuyo mapa se recuerda (los ultimos usados)
+_mapas = {}           # (ruta, tamano, fecha, lenguaje) -> mapa
+_candado_mapas = threading.Lock()
+
+
+def _mapa_de(ruta: str, lineas: list, lenguaje: str) -> list:
+    """El mapa del archivo que acaba de leer _leer, recordado mientras no cambie (mismo tamano y misma fecha).
+    Lo normal es pedir el mapa y luego buscar varias veces en el mismo archivo, y en uno de decenas de MB
+    calcularlo lleva segundos; asi solo se calcula la primera vez."""
+    clave = (ruta, *_firmas.get(ruta, (None, None)), lenguaje)
+    with _candado_mapas:
+        if clave in _mapas:
+            _mapas[clave] = _mapas.pop(clave)  # el ultimo usado pasa al final: se borran antes los otros
+            return _mapas[clave]
+    entradas = _mapa(lineas, lenguaje)
+    with _candado_mapas:
+        for vieja in [c for c in _mapas if c[0] == ruta]:  # el mapa de una version anterior ya no sirve
+            del _mapas[vieja]
+        _mapas[clave] = entradas
+        while len(_mapas) > MAPAS_GUARDADOS:
+            del _mapas[next(iter(_mapas))]
+    return entradas
+
+
 def _contenedor(entradas: list, n: int):
     """La parte mas interior del mapa que contiene la linea n."""
     mejor = None
@@ -854,7 +883,7 @@ def mapa_archivo(ruta: str) -> str:
                     avisos.append(f"{nombre}: {len(encontradas)} lineas (la primera, L{encontradas[0] + 1})")
         if avisos:
             cabecera += "\nNiveles de log: " + "; ".join(avisos)
-        entradas = _mapa(lineas, lenguaje)
+        entradas = _mapa_de(ruta, lineas, lenguaje)
         if not entradas:
             return (cabecera + "\n\nSin estructura reconocible. Usa buscar_en_archivo para algo concreto, "
                     "localizar_en_archivo para saber donde se trata un tema o preguntar_a_archivo.")
@@ -904,7 +933,7 @@ def buscar_en_archivo(
         ocurrencias = sum(len(regex.findall(lineas[n - 1])) for n in aciertos)
         mostrados = aciertos[: max(1, max_resultados)]
         marcadas = set(mostrados)
-        entradas = _mapa(lineas, _lenguaje(ruta))
+        entradas = _mapa_de(ruta, lineas, _lenguaje(ruta))
         salida = [f"{len(aciertos)} lineas ({ocurrencias} apariciones) coinciden con {patron!r} en {ruta}"
                   + (f"; se muestran las {len(mostrados)} primeras" if len(mostrados) < len(aciertos) else "")]
         for a, b in _unir([(n, n) for n in mostrados], max(0, min(lineas_contexto, 10)), len(lineas)):
@@ -1008,7 +1037,7 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:  # 
         if not rangos:
             return (cabecera + "\n\nEl modelo no ha senalado ninguna linea. Puede que no este o que se le haya "
                     "pasado: prueba buscar_en_archivo con palabras concretas, o preguntar_a_archivo.")
-        entradas = _mapa(lineas, lenguaje)
+        entradas = _mapa_de(ruta, lineas, lenguaje)
         partes, usados, pendientes = [], 0, []
         for a, b in rangos:
             hasta = min(b, a + MAX_LINEAS_POR_RANGO - 1)
@@ -1210,7 +1239,7 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:  # con IA: se registra
                     "Conserva tal cual cada trozo `...` con su cita [L..] y no inventes citas nuevas.",
                     NUM_PREDICT_NOTA * 2), trozos)
             estructura = "\n".join(f"{_rango(e.ini, e.fin)} {e.texto}"
-                                   for e in _mapa(lineas, lenguaje) if e.nivel == 0)[:2500]
+                                   for e in _mapa_de(ruta, lineas, lenguaje) if e.nivel == 0)[:2500]
             respuesta = _llamar(
                 (f"ESTRUCTURA DEL ARCHIVO {nombre} (exacta):\n{estructura}\n\n" if estructura else "")
                 + "NOTAS SOBRE CADA PARTE DEL ARCHIVO:\n" + "\n\n".join(notas)
