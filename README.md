@@ -70,6 +70,8 @@ La IA lee unos 13 KB cada pocos segundos, así que con archivos enormes calcula 
 
 - **ESPERA:** LectorLocal está descargando su modelo de IA. Solo pasa la primera vez. Mientras, el índice y la búsqueda funcionan.
 - **ERROR:** falta algo, por ejemplo Ollama. El mensaje dice qué hacer.
+- **AVISO: solo el …% de la IA cabía en la gráfica:** había un juego u otro programa usando la gráfica, y parte de la IA ha ido al procesador, más lenta. LectorLocal la saca de la gráfica al acabar, así que la siguiente vez se vuelve a cargar entera si ya hay sitio.
+- **AVISO: no he empezado:** el archivo es tan grande que la IA tardaría más de 10 minutos. El mensaje dice cuánto tardaría y qué usar en su lugar.
 
 ## Cambiar el modelo (opcional)
 

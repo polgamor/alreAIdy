@@ -78,6 +78,7 @@ NUM_CTX = 8192
 # (OLLAMA_NUM_PARALLEL=1, por defecto), asi que pedirle mas no adelanta nada.
 PARALELO = 1
 NUM_GPU = None   # capas del modelo en la grafica (num_gpu de Ollama); None = las que quepan, lo decide Ollama
+GRAFICA_ESPERADA = 1.0  # parte del modelo que deberia ir en la grafica: 1 = entero; 0 = no se espera (sin grafica)
 CAPAS_IA = 28    # capas del 7b: con todas, no hace falta decirselo a Ollama
 SIN_IA = "ninguno"  # modelo: ninguno = sin IA (la grafica no llega al minimo, o se ha desactivado)
 
@@ -752,7 +753,7 @@ def _preparar() -> None:
          sus capas van a la grafica (el resto, al procesador).
       3. Ollama: si esta instalado pero cerrado, se abre.
       4. El modelo: si no esta descargado, se descarga en segundo plano y se avisa del avance."""
-    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, NUM_GPU, LENTITUD, _revisada
+    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, NUM_GPU, LENTITUD, GRAFICA_ESPERADA, _revisada
     seccion = {}
     if grafica_local:
         ruta = grafica_local.ruta_config()
@@ -779,10 +780,11 @@ def _preparar() -> None:
     capas = recomendado.get("capas_grafica")
     NUM_GPU = capas if MODELO == recomendado.get("modelo") and isinstance(capas, int) and capas < CAPAS_IA else None
     LENTITUD = 1.0  # para calcular cuanto tardaria un archivo grande, hasta medir el ritmo de verdad
+    GRAFICA_ESPERADA = 1.0 if NUM_GPU is None else NUM_GPU / CAPAS_IA
     if grafica_local and NUM_GPU is not None:
         LENTITUD = grafica_local.lentitud(NUM_GPU)
     elif grafica_local and recomendado.get("nivel") == "sin_ia":  # IA elegida a mano sin grafica que llegue
-        LENTITUD = grafica_local.lentitud(0)
+        LENTITUD, GRAFICA_ESPERADA = grafica_local.lentitud(0), 0.0
     if MODELO == SIN_IA:
         raise ErrorLector("la IA de LectorLocal esta desactivada en este PC (modelo: ninguno), asi que solo funcionan "
                           "mapa_archivo y buscar_en_archivo. Para activarla, pon el nombre de un modelo en "
@@ -884,6 +886,31 @@ def _anotar_ritmo(herramienta: str, bloques: int, segundos: float) -> None:
     if bloques >= 4:  # con pocos bloques pesa demasiado lo que tarda Ollama en cargar el modelo
         nuevo = segundos / bloques
         _ritmo[herramienta] = (_ritmo[herramienta] + nuevo) / 2 if herramienta in _ritmo else nuevo
+
+
+def _aviso_grafica() -> str:
+    """Despues de usar la IA: si Ollama ha cargado en la grafica bastante menos de lo esperado (un juego u otro
+    programa la estaba usando), un aviso para la respuesta; si no, "". En ese caso saca el modelo de la grafica:
+    Ollama lo dejaria asi cargado 5 minutos, y la siguiente llamada tambien iria lenta aunque ya hubiera sitio."""
+    if ollama_local is None or GRAFICA_ESPERADA <= 0 or not hasattr(ollama_local, "cargados"):
+        return ""
+    nombre = ollama_local.nombre_completo(MODELO)
+    cargado = next((m for m in ollama_local.cargados(OLLAMA) if nombre in (m.get("name"), m.get("model"))), None)
+    total = (cargado or {}).get("size") or 0
+    if not total:
+        return ""
+    parte = min(1.0, ((cargado or {}).get("size_vram") or 0) / total)
+    if parte >= GRAFICA_ESPERADA - 0.1:
+        return ""
+    ollama_local.liberar(OLLAMA, nombre)
+    veces = ""
+    if grafica_local:
+        lenta = (grafica_local.lentitud(round(parte * CAPAS_IA))
+                 / grafica_local.lentitud(round(GRAFICA_ESPERADA * CAPAS_IA)))
+        veces = f", asi que ha ido unas {lenta:.1f} veces mas lenta".replace(".", ",")
+    return (f"\n\n[AVISO: solo el {round(parte * 100)} % de la IA cabia en la grafica (tienes abierto un juego u otro "
+            f"programa que la use?); el resto ha ido al procesador{veces}. Ya la he sacado de la grafica: la proxima vez "
+            "se vuelve a cargar, entera si para entonces hay sitio.]")
 
 
 def _duracion(segundos: float) -> str:
@@ -1108,14 +1135,16 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "",
 
         marcados = [r for lista in _en_paralelo(senalar, leer) for r in lista]
         afinados = [r for lista in _en_paralelo(afinar, marcados) for r in lista] if marcados else []
-        _anotar_ritmo("localizar", len(leer), time.time() - empieza_ia)
+        aviso_grafica = _aviso_grafica()
+        if not aviso_grafica:  # con la grafica ocupada, el ritmo no es el de este PC
+            _anotar_ritmo("localizar", len(leer), time.time() - empieza_ia)
         rangos = _unir(afinados, 2, len(lineas))
         cabecera = (f"[localizar_en_archivo | {nombre} | {len(leer)} de {len(bloques)} bloques leidos"
                     + (f" (el resto no cumple el filtro)" if len(leer) < len(bloques) else "")
                     + f" | {MODELO} | {time.time() - inicio:.0f} s | lineas copiadas del archivo, nada generado]")
         if not rangos:
             return (cabecera + "\n\nEl modelo no ha senalado ninguna linea. Puede que no este o que se le haya "
-                    "pasado: prueba buscar_en_archivo con palabras concretas, o preguntar_a_archivo.")
+                    "pasado: prueba buscar_en_archivo con palabras concretas, o preguntar_a_archivo." + aviso_grafica)
         entradas = _mapa_de(ruta, lineas, lenguaje)
         partes, usados, pendientes = [], 0, []
         for a, b in rangos:
@@ -1137,7 +1166,7 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "",
         if pendientes:
             salida += (f"\n\n[AVISO: se llego al tope de salida. Rangos sin mostrar (leelos aparte, {LEER_RANGO}): "
                        + ", ".join(pendientes) + "]")
-        return salida
+        return salida + aviso_grafica
     except ErrorLector as e:
         return _fallo(e)
 
@@ -1345,7 +1374,9 @@ def preguntar_a_archivo(ruta: str, pregunta: str, leer_todo: bool = False) -> st
                 respuesta += ("\n\n[La respuesta no cita lineas. Las notas de cada bloque citaban: "
                               + ", ".join(_rango(a, b) for a, b in citas[:60])
                               + (" ..." if len(citas) > 60 else "") + "]")
-        _anotar_ritmo("preguntar", len(bloques), time.time() - empieza_ia)
+        aviso_grafica = _aviso_grafica()
+        if not aviso_grafica:  # con la grafica ocupada, el ritmo no es el de este PC
+            _anotar_ritmo("preguntar", len(bloques), time.time() - empieza_ia)
         salida = (f"[preguntar_a_archivo | {nombre} | {total} lineas | bloques: {len(bloques)}, "
                   f"con algo que ver: {notas_utiles} | {MODELO} | {time.time() - inicio:.0f} s]\n\n{respuesta}")
         dudosas = len(CITA_DUDOSA.findall(respuesta))  # tambien las que vienen marcadas de las notas
@@ -1363,7 +1394,8 @@ def preguntar_a_archivo(ruta: str, pregunta: str, leer_todo: bool = False) -> st
         if cortadas:
             salida += (f"\n[AVISO: la nota de {cortadas} tramo(s) se corto por largo: puede faltar algo. "
                        "Pregunta algo mas concreto o lee ese tramo.]")
-        return salida + "\n\nLas citas [L..] son comprobables: lee esas lineas antes de dar algo importante por bueno."
+        return (salida + "\n\nLas citas [L..] son comprobables: lee esas lineas antes de dar algo importante por bueno."
+                + aviso_grafica)
     except ErrorLector as e:
         return _fallo(e)
 

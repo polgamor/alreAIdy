@@ -250,6 +250,7 @@ def ollama_falso(ruta, datos):
     return {"response": respuesta, "prompt_eval_count": len(prompt) // 3, "done_reason": "stop"}
 
 s._post = ollama_falso
+s.OLLAMA = "http://127.0.0.1:9"  # nada del Ollama de verdad en estas pruebas (ni para ver si la grafica esta ocupada)
 s._preparar = lambda: None  # los ajustes de la prueba, sin proyecto.yaml ni Ollama de verdad
 s.CHARS_POR_BLOQUE = 3000  # bloques pequenos para que api.php salga en varios
 r = s.localizar_en_archivo(api, "donde se elige el texto de error?")
@@ -403,6 +404,54 @@ except s.ErrorLector as e:
     espera("si tras repetir sigue leyendo poco -> ERROR de truncado", "corto el texto" in str(e), e)
 s._post = lambda ruta, datos: {"response": "media", "prompt_eval_count": 9999, "done_reason": "length"}
 espera("respuesta final cortada por el tope -> lo avisa", "AVISO: respuesta cortada" in s._llamar("x", 10, final=True))
+
+print("\n== Grafica ocupada: si parte de la IA ha ido al procesador, avisa y la saca de la grafica")
+
+
+class OllamaCargado:
+    """Lo que dice Ollama de lo que tiene cargado: el modelo, cuanto ocupa y cuanto de eso esta en la grafica."""
+    nombre_completo = staticmethod(s.ollama_local.nombre_completo)
+
+    def __init__(self, en_grafica_gb, total_gb=5.0, modelo="qwen2.5-coder:7b"):
+        self.lista = [{"name": modelo, "model": modelo, "size": int(total_gb * 2**30),
+                       "size_vram": int(en_grafica_gb * 2**30)}]
+        self.liberados = []
+
+    def cargados(self, base):
+        return self.lista
+
+    def liberar(self, base, modelo):
+        self.liberados.append(modelo)
+
+
+guardado = (s.ollama_local, s.MODELO, s.GRAFICA_ESPERADA, s.CHARS_POR_BLOQUE)
+s.MODELO, s.GRAFICA_ESPERADA = "qwen2.5-coder:7b", 1.0
+s.ollama_local = o = OllamaCargado(5.0)
+espera("entera en la grafica: sin aviso", s._aviso_grafica() == "" and not o.liberados)
+s.ollama_local = o = OllamaCargado(2.5)
+r = s._aviso_grafica()
+espera("solo la mitad en la grafica (un juego abierto): avisa, dice cuanto mas lenta y la saca de la grafica",
+       "50 %" in r and "juego" in r and "veces mas lenta" in r and o.liberados == ["qwen2.5-coder:7b"], r)
+s.GRAFICA_ESPERADA = 24 / 28
+s.ollama_local = OllamaCargado(4.3)
+espera("grafica de 6 GB con sus 24 de 28 capas (lo esperado): sin aviso", s._aviso_grafica() == "")
+s.ollama_local = OllamaCargado(2.0)
+espera("grafica de 6 GB con menos de lo esperado: avisa", "AVISO" in s._aviso_grafica())
+s.GRAFICA_ESPERADA = 0.0
+s.ollama_local = o = OllamaCargado(0.0)
+espera("IA forzada sin grafica que llegue: no avisa (ya se sabe que va por el procesador)",
+       s._aviso_grafica() == "" and not o.liberados)
+s.GRAFICA_ESPERADA = 1.0
+s.ollama_local = OllamaCargado(2.5, modelo="otro:1b")
+espera("si el modelo no esta cargado (o el cargado es otro), no avisa", s._aviso_grafica() == "")
+s._post, s.CHARS_POR_BLOQUE = ollama_falso, 3000
+s.ollama_local = OllamaCargado(2.5)
+s._ritmo.clear()
+r = s.localizar_en_archivo(api, "donde se elige el texto de error?")
+r2 = s.preguntar_a_archivo(api, "de donde sale el texto de error?")
+espera("localizar y preguntar con la grafica ocupada: la respuesta lleva el aviso al final y no apuntan ese ritmo",
+       r.endswith("hay sitio.]") and r2.endswith("hay sitio.]") and not s._ritmo, (r[-200:], r2[-200:], s._ritmo))
+s.ollama_local, s.MODELO, s.GRAFICA_ESPERADA, s.CHARS_POR_BLOQUE = guardado
 
 print("\n== Errores reales de HTTP (servidor de pruebas local)")
 import importlib

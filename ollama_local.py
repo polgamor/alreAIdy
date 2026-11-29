@@ -33,6 +33,28 @@ def modelos(base: str) -> set:
         return set()
 
 
+def cargados(base: str) -> list:
+    """Los modelos que Ollama tiene cargados ahora, con lo que ocupan en total ('size') y en la grafica
+    ('size_vram'), o una lista vacia si no responde."""
+    try:
+        with urllib.request.urlopen(base + "/api/ps", timeout=3) as r:
+            return json.loads(r.read()).get("models", [])
+    except Exception:
+        return []
+
+
+def liberar(base: str, modelo: str) -> None:
+    """Saca el modelo de la memoria (y de la grafica) ya, sin esperar a los 5 minutos de Ollama."""
+    peticion = urllib.request.Request(
+        base + "/api/generate", data=json.dumps({"model": modelo, "keep_alive": 0}).encode("utf-8"),
+        method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(peticion, timeout=10):
+            pass
+    except Exception:
+        pass
+
+
 def ejecutable():
     """Donde esta Ollama instalado, o None."""
     candidatos = [shutil.which("ollama")]
