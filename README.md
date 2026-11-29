@@ -1,14 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M32 14v-5"/>
-  <circle cx="32" cy="7" r="3"/>
-  <rect x="14" y="14" width="36" height="34" rx="6"/>
-  <rect x="4" y="26" width="10" height="12" rx="1"/>
-  <rect x="50" y="26" width="10" height="12" rx="1"/>
-  <circle cx="24" cy="28" r="5"/>
-  <circle cx="40" cy="28" r="5"/>
-  <path d="M22 48v6M28 48v6M36 48v6M42 48v6"/>
-</svg>
-
 # LectorLocal
 
 Para que tu agente de programación (Claude Code o Codex) lea archivos grandes y código sin gastar tokens. Lo exacto, como el índice de un archivo o una búsqueda, lo hace Python al instante. Lo que pide entender el archivo lo hace una IA que funciona en tu propio PC, con [Ollama](https://ollama.com).
