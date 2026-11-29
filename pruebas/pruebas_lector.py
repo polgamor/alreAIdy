@@ -357,22 +357,33 @@ print("\n== proyecto.yaml (seccion lector) y analizar_grafica.py")
 import analizar_grafica as g  # noqa: E402
 todos = {m[0] for m in g.MODELOS}
 nvidia = lambda vram, uso: {"nombre": "NVIDIA de prueba", "vram_gb": vram, "en_uso_gb": uso, "tipo": "nvidia"}
-for vram, uso, modelo, paralelo in [(8.0, 0.2, "qwen2.5-coder:7b", 2), (6.0, 0.2, "qwen2.5-coder:3b", 2),
-                                     (4.0, 0.1, "qwen2.5-coder:1.5b", 2), (12.0, 0.5, "qwen2.5-coder:7b", 2),
-                                     (16.0, 0.5, "qwen2.5-coder:14b", 2), (24.0, 1.0, "qwen2.5-coder:32b", 1)]:
-    r = g.recomendar(nvidia(vram, uso), todos)
-    espera(f"grafica de {vram:g} GB -> {modelo}, {paralelo} a la vez, con 1,5 GB libres como minimo",
-           r["modelo"] == modelo and r["paralelo"] == paralelo and r["uso_estimado_gb"] <= vram - 1.5, r)
+# Requisitos (medido el 29-11-2026): la IA es siempre el 7b; con 8 GB o mas, entero en la grafica; de 6 a 8 GB,
+# las capas que quepan dejando 1,5 GB libres; con menos, sin IA.
+for vram, nivel, capas in [(24.0, "rapida", 28), (12.0, "rapida", 28), (8.0, "rapida", 28), (7.96, "rapida", 28),
+                           (6.0, "algo_lenta", 24), (5.9, "algo_lenta", 24), (4.0, "sin_ia", 0), (2.0, "sin_ia", 0)]:
+    r = g.recomendar(nvidia(vram, 0.2), todos)
+    modelo = "ninguno" if nivel == "sin_ia" else "qwen2.5-coder:7b"
+    espera(f"grafica de {vram:g} GB -> {nivel}: {modelo}, {capas} de 28 capas en la grafica, con 1,5 GB libres",
+           (r["modelo"], r["nivel"], r["capas_grafica"]) == (modelo, nivel, capas)
+           and r["uso_estimado_gb"] <= max(0.0, vram - 1.5) and "paralelo" not in r, r)
+r = g.recomendar(nvidia(6.0, 0.2), todos)
+espera("con 6 GB dice cuanto mas lenta ira (un 20 %) y que con 8 GB cabria entera",
+       "algo mas lenta" in r["motivo"] and "20 %" in r["motivo"] and "8,0 GB" in r["motivo"], r["motivo"])
+r = g.recomendar(nvidia(4.0, 0.1), todos)
+espera("con 4 GB: sin IA, explicando el minimo (6 GB, recomendado 8) y que el mapa y la busqueda van igual",
+       "No compatible" in r["motivo"] and "4,0 GB" in r["motivo"] and "6,0 GB" in r["motivo"]
+       and "8,0 GB" in r["motivo"] and "mapa_archivo" in r["motivo"], r["motivo"])
 r = g.recomendar(nvidia(8.0, 3.0), todos)
-espera("si la grafica ya va cargada (3 GB en uso), recomienda uno mas pequeno", r["modelo"] == "qwen2.5-coder:3b", r)
-r = g.recomendar({"nombre": "Intel UHD", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "otra"}, todos)
-espera("sin grafica NVIDIA -> el mas pequeno, de uno en uno, avisando de que ira por la CPU",
-       r["modelo"] == "qwen2.5-coder:1.5b" and r["paralelo"] == 1 and "CPU" in r["motivo"], r)
+espera("lo que la grafica tiene en uso al analizar (un juego abierto) no cambia la recomendacion",
+       (r["modelo"], r["capas_grafica"]) == ("qwen2.5-coder:7b", 28), r)
+r = g.recomendar({"nombre": "VMware SVGA 3D", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "otra"}, todos)
+espera("sin grafica dedicada -> sin IA", r["modelo"] == "ninguno" and "dedicada" in r["motivo"], r)
 r = g.recomendar(nvidia(8.0, 0.2), {"qwen2.5-coder:3b"})
-espera("si el ideal no esta descargado, usa el mejor que si tienes y dice cual descargar",
-       r["modelo"] == "qwen2.5-coder:3b" and r["instalado"] and r.get("mejor_si_lo_descargas") == "qwen2.5-coder:7b", r)
-r = g.recomendar(nvidia(8.0, 0.2), set())
-espera("si no tiene ninguno, recomienda el ideal y dice que no esta", r["modelo"] == "qwen2.5-coder:7b" and not r["instalado"], r)
+espera("aunque tenga un modelo mas pequeno descargado, recomienda el 7b (los pequenos no sirven para preguntar)",
+       r["modelo"] == "qwen2.5-coder:7b" and not r["instalado"], r)
+espera("lentitud medida: 28 capas 1x, 21 capas 1,37x, 0 capas 5,4x; entre medias, la recta",
+       (g.lentitud(28), g.lentitud(21), g.lentitud(0)) == (1.0, 1.37, 5.4) and 1.0 < g.lentitud(24) < 1.37,
+       [g.lentitud(c) for c in (28, 24, 21, 0)])
 
 print("\n== Graficas que no son NVIDIA (o NVIDIA sin nvidia-smi): lo que dice Windows")
 adaptador = lambda nombre, fabricante, gb: {"nombre": nombre, "fabricante": fabricante, "bytes": int(gb * 2**30)}
@@ -402,15 +413,17 @@ for caso, adaptadores, tipo, vram in [
     espera(f"{caso} -> {tipo}", e["tipo"] == tipo and abs(e["vram_gb"] - vram) < 0.01 and e["medido"] is False, e)
 amd = {"nombre": "AMD Radeon RX 6600M", "vram_gb": 8.0, "en_uso_gb": 0.0, "tipo": "amd", "medido": False}
 r = g.recomendar(amd, todos)
-espera("AMD de 8 GB -> el mismo modelo que una NVIDIA de 8 GB, y dice que va con Vulkan y que el uso no se mide",
-       (r["modelo"], r["paralelo"]) == ("qwen2.5-coder:7b", 2) and r["uso_estimado_gb"] <= 8.0 - 1.5
-       and "Vulkan" in r["motivo"] and "no se puede medir" in r["motivo"], r)
+espera("AMD de 8 GB -> lo mismo que una NVIDIA de 8 GB, avisando de que esta sin probar (va con Vulkan)",
+       (r["modelo"], r["nivel"], r["capas_grafica"]) == ("qwen2.5-coder:7b", "rapida", 28)
+       and "Sin probar" in r["motivo"] and "Vulkan" in r["motivo"], r)
+r = g.recomendar(dict(amd, nombre="Intel(R) Arc(TM) A580 Graphics", vram_gb=8.0, tipo="intel"), todos)
+espera("Intel Arc de 8 GB -> igual, tambien sin probar", r["nivel"] == "rapida" and "Sin probar" in r["motivo"], r)
+r = g.recomendar(nvidia(8.0, 0.2), todos)
+espera("NVIDIA no lleva el aviso de sin probar", "Sin probar" not in r["motivo"], r["motivo"])
 r = g.recomendar(dict(amd, nombre="AMD Radeon RX 550", vram_gb=2.0), todos)
-espera("una dedicada sin sitio (2 GB) -> por la CPU, y lo dice", r["paralelo"] == 1 and "no tiene sitio" in r["motivo"]
-       and "CPU" in r["motivo"], r)
+espera("una AMD dedicada de 2 GB -> sin IA, diciendo cuanta tiene", r["modelo"] == "ninguno" and "2,0 GB" in r["motivo"], r)
 r = g.recomendar({"nombre": "AMD Radeon 780M Graphics", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "integrada"}, todos)
-espera("solo integrada -> por la CPU, y dice que es integrada", r["modelo"] == "qwen2.5-coder:1.5b"
-       and "integrada" in r["motivo"] and "CPU" in r["motivo"], r)
+espera("solo integrada -> sin IA, y dice que es integrada", r["modelo"] == "ninguno" and "integrada" in r["motivo"], r)
 real = g.detectar_grafica()
 if os.name == "nt" and real["tipo"] == "nvidia" and real.get("medido", True):
     windows = g.elegir_grafica(g._adaptadores_windows())
@@ -433,7 +446,7 @@ for salto in ("\n", "\r\n"):
     sec = g.leer_seccion(ficha)
     espera(f"leer ({tipo}): 'auto' y la recomendacion, con numeros y si/no de verdad",
            sec.get("modelo") == "auto" and sec["recomendado"]["modelo"] == "qwen2.5-coder:7b"
-           and sec["recomendado"]["paralelo"] == 2 and sec["recomendado"]["instalado"] is True
+           and sec["recomendado"]["capas_grafica"] == 28 and sec["recomendado"]["instalado"] is True
            and sec["grafica"]["vram_gb"] == 8.0, sec)
 with open(ficha, encoding="utf-8", newline="") as f:
     texto = f.read().replace("  modelo: auto", '  modelo: "qwen2.5-coder:3b"', 1)
@@ -463,7 +476,7 @@ preparar_de_verdad()
 texto = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
 espera("recien instalado, sin Agentic OS: crea lector.yaml con la recomendacion y la usa",
        texto.startswith("# Ajustes de LectorLocal") and g.INICIO in texto
-       and (s.MODELO, s.NUM_CTX, s.PARALELO) == ("qwen2.5-coder:7b", 8192, 2), texto[:200])
+       and (s.MODELO, s.NUM_CTX, s.PARALELO) == ("qwen2.5-coder:7b", 8192, 1), texto[:200])
 with open(config, encoding="utf-8") as f:
     texto = f.read().replace('"NVIDIA de prueba"', '"Otra grafica"').replace("vram_gb: 8.0", "vram_gb: 4.0")
 with open(config, "w", encoding="utf-8") as f:
@@ -477,25 +490,74 @@ with open(config, encoding="utf-8") as f:
 with open(config, "w", encoding="utf-8") as f:
     f.write(texto)
 preparar_de_verdad()
-espera("usa el modelo elegido en el archivo y, en lo que es 'auto', lo recomendado",
-       (s.MODELO, s.NUM_CTX, s.PARALELO) == ("qwen2.5-coder:3b", 8192, 2), (s.MODELO, s.NUM_CTX, s.PARALELO))
+espera("usa el modelo elegido en el archivo y, en lo que es 'auto', lo recomendado (sin decir capas: es otro)",
+       (s.MODELO, s.NUM_CTX, s.PARALELO, s.NUM_GPU) == ("qwen2.5-coder:3b", 8192, 1, None),
+       (s.MODELO, s.NUM_CTX, s.PARALELO, s.NUM_GPU))
 os.environ["LECTOR_MODELO"] = "otro:1b"
 preparar_de_verdad()
 espera("la variable LECTOR_MODELO manda sobre el archivo", s.MODELO == "otro:1b", s.MODELO)
 del os.environ["LECTOR_MODELO"]
-# Ya tenia el 3b y la grafica (8 GB) da para el 7b: usa el 3b hasta que el 7b este descargado
-g.modelos_instalados = lambda: {"qwen2.5-coder:3b"}
-g.guardar_seccion(config, {}, nvidia(8.0, 0.2), g.recomendar(nvidia(8.0, 0.2), {"qwen2.5-coder:3b"}))
-s._revisada, s._mejor_visto = True, None  # la misma grafica: por eso no se vuelve a analizar
+
+
+def lo_que_se_envia():
+    """Las opciones que le llegarian a Ollama en una llamada al modelo."""
+    enviado, post_real = {}, s._post
+    s._post = lambda ruta, datos: enviado.update(datos) or {"response": "vale", "prompt_eval_count": 10**6}
+    try:
+        s._llamar("hola", 10)
+    finally:
+        s._post = post_real
+    return enviado["options"]
+
+
+def con_grafica(vram, eleccion=None):
+    """lector.yaml como lo dejaria el analisis de una grafica NVIDIA de vram GB."""
+    g.detectar_grafica = lambda: nvidia(vram, 0.2)
+    g.guardar_seccion(config, eleccion or {}, nvidia(vram, 0.2), g.recomendar(nvidia(vram, 0.2), todos))
+
+
+con_grafica(6.0)
+s._revisada = True
 preparar_de_verdad()
-antes = s.MODELO
+opciones = lo_que_se_envia()
+espera("grafica de 6 GB: le pide a Ollama 24 capas en la grafica (num_gpu) y el resto al procesador",
+       (s.MODELO, s.NUM_GPU, opciones.get("num_gpu")) == ("qwen2.5-coder:7b", 24, 24), (s.MODELO, s.NUM_GPU, opciones))
+con_grafica(8.0)
 preparar_de_verdad()
-g.modelos_instalados = lambda: {"qwen2.5-coder:3b", "qwen2.5-coder:7b"}  # el 7b, ya descargado
+espera("con 8 GB cabe entera: no le dice nada de capas a Ollama", s.NUM_GPU is None and "num_gpu" not in lo_que_se_envia())
+with open(config, encoding="utf-8") as f:
+    texto = f.read().replace('    nivel: "rapida"', "    paralelo: 2")  # como la dejaba la version anterior
+with open(config, "w", encoding="utf-8") as f:
+    f.write(texto)
+s._revisada = False
 preparar_de_verdad()
-espera("con un modelo mas pequeno ya instalado lo usa, y en cuanto descargas el mejor pasa a ese solo",
-       antes == "qwen2.5-coder:3b" and s.MODELO == "qwen2.5-coder:7b"
-       and "mejor_si_lo_descargas" not in g.leer_seccion(config)["recomendado"], (antes, s.MODELO))
-g.modelos_instalados = lambda: todos
+espera("una recomendacion de la version anterior (sin 'nivel', con 'paralelo') se rehace sola",
+       g.leer_seccion(config)["recomendado"].get("nivel") == "rapida"
+       and "paralelo" not in g.leer_seccion(config)["recomendado"] and s.PARALELO == 1, g.leer_seccion(config))
+
+con_grafica(4.0)
+try:
+    preparar_de_verdad()
+    error = ""
+except s.ErrorLector as e:
+    error = str(e)
+espera("sin IA (4 GB): si se llaman, las herramientas con IA dicen que esta desactivada y como activarla",
+       "desactivada" in error and "mapa_archivo" in error and "conversacion nueva" in error, error)
+espera("sin IA: al arrancar, el agente no ve las herramientas con IA", s._ia_activada() is False)
+os.environ["LECTOR_MODELO"] = "qwen2.5-coder:7b"
+por_variable = s._ia_activada()
+del os.environ["LECTOR_MODELO"]
+con_grafica(4.0, {"modelo": "qwen2.5-coder:7b"})
+a_mano = s._ia_activada()
+preparar_de_verdad()
+espera("sin IA pero con el 7b elegido a mano (o en LECTOR_MODELO): la usa, y Ollama decide cuantas capas caben",
+       por_variable and a_mano and (s.MODELO, s.NUM_GPU) == ("qwen2.5-coder:7b", None), (por_variable, a_mano, s.NUM_GPU))
+con_grafica(8.0, {"modelo": "ninguno"})
+espera("con modelo: ninguno se desactiva aunque la grafica de para ella", s._ia_activada() is False)
+con_grafica(4.0)
+g.detectar_grafica = lambda: nvidia(8.0, 0.2)  # el mismo LectorLocal, ahora en un PC con grafica de 8 GB
+espera("era sin IA y ahora hay una grafica de 8 GB (otro PC): al arrancar lo nota y la activa",
+       s._ia_activada() is True and g.leer_seccion(config)["recomendado"]["modelo"] == "qwen2.5-coder:7b")
 # como estaba para las pruebas de despues: el 3b elegido a mano
 g.guardar_seccion(config, {"modelo": "qwen2.5-coder:3b"}, nvidia(8.0, 0.2), g.recomendar(nvidia(8.0, 0.2), todos))
 
@@ -820,6 +882,17 @@ espera("si el instalador de Ollama falla: lo dice y da el enlace", r is False an
 r, texto = con_ollama_que_falta(instalador_falso(0), libre=10**9)
 espera("sin sitio en el disco: no descarga y lo dice", r is False and not hechos["descargas"] and "no hay sitio" in texto,
        texto)
+con_grafica(4.0)  # un PC que no llega al minimo para la IA
+intentos, guardados = [], (instalar.ollama_local, instalar.instalar_ollama)
+instalar.ollama_local, instalar.instalar_ollama = OllamaQueFalta(), lambda modelo: intentos.append(modelo) or False
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    instalar.ollama(g.recomendar(nvidia(4.0, 0.1), todos))
+instalar.ollama_local, instalar.instalar_ollama = guardados
+texto = salida.getvalue()
+espera("sin IA (4 GB): no instala Ollama ni descarga el modelo, aunque se diga que si a todo, y explica como activarla",
+       not intentos and "Sin IA" in texto and "qwen2.5-coder:7b" in texto, texto)
+con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 del os.environ["LECTORLOCAL_SI"]
 sys.stdin = stdin_antes
 

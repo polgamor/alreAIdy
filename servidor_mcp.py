@@ -19,9 +19,9 @@ Modelo y ajustes: seccion 'lector' de proyecto.yaml (con Agentic OS) o de
 lector.yaml (sin el; se crea solo). Se leen en cada llamada. 'auto' usa lo que
 analizar_grafica.py recomienda para la grafica. Las variables de entorno, si las
 pones, mandan sobre el archivo:
-  LECTOR_MODELO    modelo de Ollama
+  LECTOR_MODELO    modelo de Ollama, o 'ninguno' para no usar la IA
   LECTOR_NUM_CTX   ventana del modelo, en tokens
-  LECTOR_PARALELO  bloques que se leen a la vez
+  LECTOR_PARALELO  bloques que se le piden a Ollama a la vez (1; mas solo sirve con OLLAMA_NUM_PARALLEL)
   LECTOR_OLLAMA    direccion de Ollama (http://localhost:11434)
   LECTOR_TIMEOUT   segundos maximos por llamada a Ollama (600)
 """
@@ -74,7 +74,12 @@ MODELO = "qwen2.5-coder:7b"
 # 8192 es el techo medido en una GPU de 8 GB con un modelo de 7-8B en Q4: a
 # 16384 se partia entre CPU y GPU y la escritura caia de 53 a 33 tok/s.
 NUM_CTX = 8192
-PARALELO = 2  # medido: 4 a la vez iba 1,8x mas rapido que uno a uno; 2 deja la grafica mas libre
+# Bloques que se le piden a Ollama a la vez. Medido el 29-11-2026: Ollama atiende de uno en uno
+# (OLLAMA_NUM_PARALLEL=1, por defecto), asi que pedirle mas no adelanta nada.
+PARALELO = 1
+NUM_GPU = None   # capas del modelo en la grafica (num_gpu de Ollama); None = las que quepan, lo decide Ollama
+CAPAS_IA = 28    # capas del 7b: con todas, no hace falta decirselo a Ollama
+SIN_IA = "ninguno"  # modelo: ninguno = sin IA (la grafica no llega al minimo, o se ha desactivado)
 
 # Topes de escritura. Escribir es unas 50 veces mas lento que leer: las notas de
 # cada bloque van cortas y solo la respuesta final lleva tope largo (con el tope
@@ -617,8 +622,42 @@ def _fallo(e: ErrorLector) -> str:
 
 
 _revisada = False  # la grafica se mira una vez por arranque del servidor
-_mejor_visto = None  # el modelo mejor que ya se vio descargado (para no volver a analizar en cada llamada)
 _descarga = {}     # el modelo que se esta bajando: modelo, estado, porcentaje, error, terminada
+
+
+def _reanalizar_si_hace_falta(ruta: str, seccion: dict) -> None:
+    """Vuelve a analizar la grafica y guarda la recomendacion si no la hay, si es de una version anterior
+    de LectorLocal (sin 'nivel') o si la grafica ha cambiado (otro PC)."""
+    try:
+        actual = grafica_local.detectar_grafica()
+        recomendado = seccion.get("recomendado")
+        if (not isinstance(recomendado, dict) or "nivel" not in recomendado
+                or grafica_local.grafica_cambiada(seccion.get("grafica"), actual)):
+            grafica_local.analizar(guardar=True, mostrar=False, ruta=ruta, grafica=actual)
+    except Exception:  # sin permiso para escribir, nvidia-smi colgado...: se sigue con lo que haya
+        pass
+
+
+def _ia_activada() -> bool:
+    """Si este PC usa la IA. No, si se ha elegido 'ninguno' o si la grafica no llega al minimo y no se ha
+    elegido un modelo a mano. Sin IA, el agente solo ve mapa_archivo y buscar_en_archivo. Se mira al arrancar;
+    si la recomendacion era sin IA, se vuelve a analizar antes, por si ahora la grafica es otra."""
+    global _revisada
+    if os.environ.get("LECTOR_MODELO"):
+        return os.environ["LECTOR_MODELO"] != SIN_IA
+    if grafica_local is None:
+        return True
+    ruta = grafica_local.ruta_config()
+    seccion = grafica_local.leer_seccion(ruta)
+    elegido = seccion.get("modelo")
+    if elegido not in (None, "", "auto") and not isinstance(elegido, dict):
+        return str(elegido) != SIN_IA
+    recomendado = seccion.get("recomendado")
+    if isinstance(recomendado, dict) and recomendado.get("modelo") == SIN_IA:
+        _revisada = True
+        _reanalizar_si_hace_falta(ruta, seccion)
+        recomendado = grafica_local.leer_seccion(ruta).get("recomendado")
+    return not (isinstance(recomendado, dict) and recomendado.get("modelo") == SIN_IA)
 
 
 def _descargar_en_segundo_plano(modelo: str) -> None:
@@ -644,37 +683,20 @@ def _preparar() -> None:
     """Deja todo listo para una herramienta con IA, sin que nadie toque nada:
       1. Ajustes: si no hay recomendacion, o si la grafica ha cambiado (otro PC), se analiza
          y se guarda (en proyecto.yaml con Agentic OS; si no, en lector.yaml).
-      2. Modelo, ventana y bloques a la vez: manda la variable de entorno (LECTOR_MODELO...),
-         luego lo elegido en el archivo y, donde diga 'auto', lo recomendado.
+      2. Modelo y ventana: manda la variable de entorno (LECTOR_MODELO...), luego lo elegido en el
+         archivo y, donde diga 'auto', lo recomendado. Con el modelo recomendado, tambien cuantas de
+         sus capas van a la grafica (el resto, al procesador).
       3. Ollama: si esta instalado pero cerrado, se abre.
       4. El modelo: si no esta descargado, se descarga en segundo plano y se avisa del avance."""
-    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, _revisada, _mejor_visto
+    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, NUM_GPU, _revisada
     seccion = {}
     if grafica_local:
         ruta = grafica_local.ruta_config()
         seccion = grafica_local.leer_seccion(ruta)
         if not _revisada:
             _revisada = True
-            try:
-                actual = grafica_local.detectar_grafica()
-                if (not isinstance(seccion.get("recomendado"), dict)
-                        or grafica_local.grafica_cambiada(seccion.get("grafica"), actual)):
-                    grafica_local.analizar(guardar=True, mostrar=False, ruta=ruta, grafica=actual)
-                    seccion = grafica_local.leer_seccion(ruta)
-            except Exception:  # sin permiso para escribir, nvidia-smi colgado...: se sigue con lo que haya
-                pass
-        # Si ya tenia un modelo mas pequeno, se recomendo ese mientras no hubiera el mejor para la grafica.
-        # En cuanto el mejor esta descargado, se vuelve a analizar y se pasa a el (una vez por modelo).
-        mejor = (seccion.get("recomendado") or {}).get("mejor_si_lo_descargas") \
-            if isinstance(seccion.get("recomendado"), dict) else None
-        if mejor and mejor != _mejor_visto:
-            try:
-                if mejor in grafica_local.modelos_instalados():
-                    _mejor_visto = mejor
-                    grafica_local.analizar(guardar=True, mostrar=False, ruta=ruta)
-                    seccion = grafica_local.leer_seccion(ruta)
-            except Exception:
-                pass
+            _reanalizar_si_hace_falta(ruta, seccion)
+            seccion = grafica_local.leer_seccion(ruta)
     recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
 
     def elegir(variable, clave, defecto):
@@ -687,8 +709,16 @@ def _preparar() -> None:
 
     MODELO = str(elegir("LECTOR_MODELO", "modelo", "qwen2.5-coder:7b"))
     NUM_CTX = max(2048, _entero(elegir("LECTOR_NUM_CTX", "num_ctx", 8192), 8192))
-    PARALELO = max(1, _entero(elegir("LECTOR_PARALELO", "paralelo", 2), 2))
+    PARALELO = max(1, _entero(elegir("LECTOR_PARALELO", "paralelo", 1), 1))
     CHARS_POR_BLOQUE = max(4000, (NUM_CTX - NUM_PREDICT_FINAL - 512) * 2)
+    # Las capas en la grafica se calcularon para el modelo recomendado; con otro elegido a mano, decide Ollama
+    capas = recomendado.get("capas_grafica")
+    NUM_GPU = capas if MODELO == recomendado.get("modelo") and isinstance(capas, int) and capas < CAPAS_IA else None
+    if MODELO == SIN_IA:
+        raise ErrorLector("la IA de LectorLocal esta desactivada en este PC (modelo: ninguno), asi que solo funcionan "
+                          "mapa_archivo y buscar_en_archivo. Para activarla, pon el nombre de un modelo en "
+                          f"{grafica_local.ruta_config() if grafica_local else 'lector.yaml'} (seccion lector) y abre "
+                          "una conversacion nueva.")
 
     if ollama_local is None:
         return
@@ -745,6 +775,8 @@ def _llamar(prompt: str, num_predict: int, final: bool = False) -> str:
         # distintos de una pasada a otra.
         "options": {"num_ctx": NUM_CTX, "num_predict": num_predict, "temperature": 0},
     }
+    if NUM_GPU is not None:  # graficas de 6 a 8 GB: el resto de capas, al procesador, para dejar libre la reserva
+        datos["options"]["num_gpu"] = NUM_GPU
     cuerpo = _post("/api/generate", datos)
     # Si el prompt no cabe, llama.cpp tira el principio sin avisar y el modelo
     # contesta sobre un texto que no vio. Se nota en los tokens leidos (~3-4
@@ -904,8 +936,7 @@ def _lineas_marcadas(respuesta: str, ini: int, fin: int) -> list:
     return marcadas
 
 
-@mcp.tool()
-def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:
+def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:  # con IA: se registra al final
     """Encuentra DONDE trata un archivo grande algo que no sabes escribir como
     patron ("donde se valida el email", "que parte gestiona los reintentos") y
     devuelve esas lineas LITERALES, con su numero y la funcion en la que estan.
@@ -1099,8 +1130,7 @@ def _empaquetar(partes: list) -> list:
     return trozos
 
 
-@mcp.tool()
-def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
+def preguntar_a_archivo(ruta: str, pregunta: str) -> str:  # con IA: se registra al final
     """Responde una pregunta o hace un encargo sobre un archivo grande sin que lo
     leas tu: "que hace este archivo", "explica el flujo del pago", "lista los
     endpoints y que validan", "resume este log".
@@ -1218,6 +1248,12 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
     except ErrorLector as e:
         return _fallo(e)
 
+
+# Las herramientas con IA, solo si este PC la usa: si la grafica no llega al minimo (o se ha elegido 'ninguno'),
+# el agente no las ve y no gasta llamadas en ellas. Activarla despues pide una conversacion nueva.
+if _ia_activada():
+    mcp.tool()(localizar_en_archivo)
+    mcp.tool()(preguntar_a_archivo)
 
 if __name__ == "__main__":
     # Lanzado a mano se queda esperando JSON-RPC por la entrada estandar: es lo

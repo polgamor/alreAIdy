@@ -18,8 +18,8 @@ El instalador te explica lo que va a hacer y te pregunta antes de empezar. Despu
 
 - descarga LectorLocal en tu carpeta de usuario (`%LOCALAPPDATA%\LectorLocal`), sin permisos de administrador;
 - si no tienes Python, te pregunta y lo instala;
-- mira tu tarjeta gráfica y elige el modelo de IA que irá fluido en ella, dejando sitio para Windows, el editor y el navegador;
-- si no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
+- mira tu tarjeta gráfica y te dice si es compatible con la IA (ver [Qué necesitas](#qué-necesitas)); si no lo es, instala LectorLocal sin IA;
+- si es compatible y no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
 - descarga el modelo de IA;
 - lo activa en Claude Code y en Codex (en los que tengas), para todos tus proyectos;
 - y comprueba que funciona.
@@ -34,8 +34,18 @@ Si prefieres ver antes lo que hace, abre [`instalar.ps1`](instalar.ps1): es cort
 
 - Windows 10 u 11.
 - Claude Code o Codex.
-- Espacio en disco: unos 2 GB para Ollama, si no lo tienes, y de 1 a 20 GB para el modelo de IA, según tu gráfica (con una de 8 GB, unos 5 GB).
-- Una tarjeta gráfica es opcional. Con una dedicada (NVIDIA, AMD o Intel) la IA va rápida; sin ella, o con la integrada del procesador, funciona igual pero más lenta.
+- **Para la IA, una tarjeta gráfica dedicada de 6 GB o más** (recomendado 8 GB):
+
+  | Tu gráfica | La IA |
+  | --- | --- |
+  | 8 GB o más | Entera en la gráfica: rápida |
+  | 6 GB | Una parte va al procesador: un 20 % más lenta, más o menos |
+  | Menos de 6 GB, la integrada del procesador o ninguna | LectorLocal se instala sin IA: el índice y la búsqueda funcionan igual de rápido |
+
+  Está probado con NVIDIA. Con AMD e Intel debería funcionar igual (Ollama las usa con Vulkan), pero aún no se ha probado.
+- Espacio en disco, si tu gráfica es compatible: unos 2 GB para Ollama, si no lo tienes, y 4,7 GB para el modelo de IA.
+
+Mientras la IA trabaja, y hasta 5 minutos después, ocupa unos 5 GB de la gráfica. **No conviene usarla mientras juegas o haces tareas pesadas con la gráfica:** las dos cosas irían más lentas. LectorLocal siempre deja 1,5 GB de la gráfica libres para Windows, el editor y el navegador.
 
 ## Qué puede hacer tu agente con LectorLocal
 
@@ -61,17 +71,20 @@ Lee archivos de texto de hasta 50 MB: código, JSON, YAML, Markdown, logs, CSV�
 
 ## Cambiar el modelo (opcional)
 
-Los ajustes están en `lector.yaml`, en la carpeta de LectorLocal. Se crean solos al instalar y se vuelven a calcular si cambias de gráfica.
+Los ajustes están en `lector.yaml`, en la carpeta de LectorLocal. Se crean solos al instalar y se vuelven a calcular si cambias de gráfica. En `modelo:` puedes poner:
 
-- `auto` usa lo recomendado para tu gráfica.
-- Para fijar otro, pon el nombre de un modelo de Ollama, por ejemplo `"qwen2.5-coder:3b"`.
+- `auto`: lo recomendado para tu gráfica (`qwen2.5-coder:7b`, o sin IA si tu gráfica no llega al mínimo).
+- `ninguno`: sin IA, aunque tu gráfica dé para ella.
+- El nombre de un modelo de Ollama, por ejemplo `"qwen2.5-coder:7b"` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 5 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
+
+Después de cambiarlo, abre una conversación nueva en tu agente.
 
 ## Desinstalar
 
 1. En Claude Code: `claude mcp remove lectorlocal --scope user`
 2. En Codex: borra el bloque que empieza por `# >>> LectorLocal (lectorlocal)` en `%USERPROFILE%\.codex\config.toml`.
 3. Borra la carpeta `%LOCALAPPDATA%\LectorLocal`.
-4. Si quieres liberar el espacio del modelo de IA: `ollama rm qwen2.5-coder:7b` (o el que te recomendó para tu gráfica).
+4. Si quieres liberar el espacio del modelo de IA (4,7 GB): `ollama rm qwen2.5-coder:7b`.
 5. Si ya no quieres Ollama, desinstálalo desde Configuración > Aplicaciones, como cualquier programa.
 
 ## Pruebas

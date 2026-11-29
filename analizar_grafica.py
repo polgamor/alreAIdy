@@ -6,8 +6,8 @@ Windows, VS Code y el navegador, para que todo siga fluido mientras trabajas.
 
 No hace falta ejecutarlo a mano: lo hace instalar.py y, despues, el servidor, que lo
 repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
-Reconoce graficas NVIDIA, AMD e Intel. Las integradas usan la memoria del PC: con ellas
-la IA va por la CPU.
+Reconoce graficas NVIDIA, AMD e Intel (estas dos, sin probar). La IA necesita una dedicada de
+6 GB o mas (recomendado 8 GB); con menos, integrada o ninguna, LectorLocal funciona sin IA.
 Los ajustes van en proyecto.yaml si la carpeta tiene ficha de Agentic OS, y si no
 en lector.yaml (se crea solo). No toca tu eleccion: si pones un modelo en vez de
 'auto', se respeta.
@@ -36,8 +36,8 @@ FICHA = ruta_config()
 
 # Modelos para leer codigo, de mas a menos capaz: (nombre en Ollama, GB de pesos en
 # Q4 como los da Ollama, KB de cache por token). La cache sale de la arquitectura de
-# cada uno: 2 x capas x cabezas KV x 128 x 2 bytes (f16). Si sale un modelo mejor,
-# se anade aqui con sus tres datos.
+# cada uno: 2 x capas x cabezas KV x 128 x 2 bytes (f16). Se pueden elegir a mano
+# (modelo: en lector.yaml); el recomendado es siempre MODELO_IA.
 MODELOS = [
     ("qwen2.5-coder:32b", 20.0, 256),
     ("qwen2.5-coder:14b", 9.0, 192),
@@ -45,9 +45,20 @@ MODELOS = [
     ("qwen2.5-coder:3b", 1.9, 36),
     ("qwen2.5-coder:1.5b", 1.0, 28),
 ]
-VENTANA = 8192        # tokens por llamada: los bloques de LectorLocal caben de sobra
-FIJO_GB = 0.8         # lo que usa Ollama ademas de pesos y cache (CUDA, calculos); medido con NVIDIA
-RESERVA_MIN_GB = 1.5  # para Windows, VS Code y el navegador, aunque ahora no usen la grafica
+# El modelo de la IA. Medido el 29-11-2026 (pruebas\comparar_modelos.py): el 7b responde bien y los pequenos
+# (3b, 1.5b) no sirven para preguntar_a_archivo. Repartido entre grafica y procesador responde igual, solo mas
+# despacio: por eso es siempre el 7b, con todas las capas que quepan en la grafica dejando la reserva.
+MODELO_IA = "qwen2.5-coder:7b"
+SIN_IA = "ninguno"     # modelo: ninguno = LectorLocal sin IA (solo mapa_archivo y buscar_en_archivo)
+CAPAS_IA = 28          # capas del 7b: Ollama pone en la grafica las que se le dicen (num_gpu) y el resto en el procesador
+FIJO_CAPAS_GB = 0.8    # medido: lo que ocupa el 7b en la grafica aparte de sus capas...
+GB_POR_CAPA = 0.15     # ... y cada capa (7 capas, 1,8 GB; 14, 2,8; 21, 3,7; 28, 4,8)
+LENTITUD = {28: 1.0, 21: 1.37, 14: 1.76, 7: 2.2, 0: 5.4}  # medido: cuanto mas tarda segun las capas en la grafica
+MINIMO_GB = 6.0        # grafica dedicada minima para la IA: con 6 GB caben 24 de 28 capas (un 20 % mas lenta)
+RECOMENDADO_GB = 8.0   # con 8 GB cabe entera
+VENTANA = 8192         # tokens por llamada: los bloques de LectorLocal caben de sobra (con 4096 se ahorra 0,1 GB)
+FIJO_GB = 0.4          # lo que usa Ollama ademas de pesos y cache; medido con NVIDIA (7b 4,8-5,2 GB; 3b 2,4; 1.5b 1,5)
+RESERVA_MIN_GB = 1.5   # para Windows, VS Code y el navegador, aunque ahora no usen la grafica
 
 INICIO = "# >>> LectorLocal: el modelo de IA. El servidor lo lee en cada llamada: lo que cambies vale desde la siguiente."
 FIN = "# <<< LectorLocal"
@@ -205,56 +216,58 @@ def modelos_instalados() -> set:
 
 # ---------------------------------------------------------------- la recomendacion
 
-def uso_gb(pesos_gb: float, kb_por_token: int, ventana: int, paralelo: int) -> float:
-    """Memoria de grafica que ocupa un modelo: pesos + cache de cada bloque a la vez + lo fijo."""
-    return pesos_gb * 1e9 / 2**30 + kb_por_token * ventana * paralelo / 2**20 + FIJO_GB
+def uso_gb(pesos_gb: float, kb_por_token: int, ventana: int = VENTANA) -> float:
+    """Memoria de grafica que ocupa un modelo entero: pesos + cache + lo fijo. Ollama atiende las llamadas
+    de una en una (OLLAMA_NUM_PARALLEL=1, por defecto), asi que la cache es la de una sola."""
+    return pesos_gb * 1e9 / 2**30 + kb_por_token * ventana / 2**20 + FIJO_GB
+
+
+def lentitud(capas: int) -> float:
+    """Cuantas veces mas tarda la IA con esas capas en la grafica que con todas (medido; entre medias, la recta)."""
+    puntos = sorted(LENTITUD.items())
+    for (a, va), (b, vb) in zip(puntos, puntos[1:]):
+        if a <= capas <= b:
+            return va + (vb - va) * (capas - a) / (b - a)
+    return 1.0
 
 
 def recomendar(grafica: dict, instalados: set) -> dict:
-    """El modelo mas capaz que cabe dejando la reserva libre, con 2 bloques a la vez si se
-    puede (4 en graficas de 16 GB o mas). Prefiere uno que ya este instalado."""
-    total = grafica["vram_gb"]
-    reserva = max(RESERVA_MIN_GB, grafica["en_uso_gb"] + 0.5)
-    presupuesto = total - reserva
-    paralelos = (4, 2, 1) if total >= 16 else (2, 1)
-
-    def mejor(candidatos):
-        for nombre, pesos, kb in candidatos:
-            for paralelo in paralelos:
-                uso = uso_gb(pesos, kb, VENTANA, paralelo)
-                if uso <= presupuesto:
-                    return nombre, paralelo, uso
-        return None
-
-    ideal = mejor(MODELOS) if grafica["tipo"] in DEDICADAS and presupuesto > 0 else None
-    if ideal is None:
-        nombre = MODELOS[-1][0]
-        if grafica["tipo"] == "integrada":
-            porque = "Solo hay grafica integrada, que usa la memoria del PC"
-        elif grafica["tipo"] in DEDICADAS:
-            porque = f"La grafica ({_gb(total)} GB) no tiene sitio para la IA"
-        else:
-            porque = "Sin grafica dedicada"
-        return {"modelo": nombre, "num_ctx": 4096, "paralelo": 1, "uso_estimado_gb": 0.0,
-                "instalado": nombre in instalados,
-                "motivo": f"{porque}: la IA ira por la CPU, lenta. "
-                          "mapa_archivo y buscar_en_archivo no usan IA y van igual de rapido."}
-    nombre, paralelo, uso = ideal
-    recomendado = {"modelo": nombre, "num_ctx": VENTANA, "paralelo": paralelo, "uso_estimado_gb": round(uso, 1),
-                   "instalado": nombre in instalados}
-    if nombre not in instalados:
-        alternativa = mejor([m for m in MODELOS if m[0] in instalados])
-        if alternativa:  # mientras no descargues el ideal, el mejor de los que tienes
-            recomendado.update(modelo=alternativa[0], paralelo=alternativa[1],
-                               uso_estimado_gb=round(alternativa[2], 1), instalado=True, mejor_si_lo_descargas=nombre)
-            uso = alternativa[2]
-    recomendado["motivo"] = (f"{_gb(total)} GB de grafica: {_gb(reserva)} GB quedan libres para Windows, VS Code "
-                             f"y el navegador, y la IA usa unos {_gb(uso)} GB")
-    notas = (["Ollama la usa con Vulkan"] if grafica["tipo"] in ("amd", "intel") else []) + (
-        ["lo que ya tiene en uso no se puede medir"] if not grafica.get("medido", True) else [])
-    if notas:
-        recomendado["motivo"] += f" ({'; '.join(notas)})"
-    return recomendado
+    """La IA es siempre el 7b. Lo que cambia es donde va:
+      - grafica dedicada de 8 GB o mas: entera en la grafica ('rapida');
+      - de 6 a 8 GB: las capas que quepan dejando 1,5 GB libres, y el resto en el procesador ('algo_lenta');
+      - menos de 6 GB, integrada o ninguna: sin IA ('sin_ia'). Se puede elegir el 7b a mano: ira lenta.
+    Lo que la grafica tiene en uso al analizar no cuenta: suele ser pasajero, y la reserva ya deja sitio
+    para Windows, VS Code y el navegador."""
+    total, tipo = grafica["vram_gb"], grafica["tipo"]
+    instalado = MODELO_IA in instalados
+    sin_probar = (" Sin probar: LectorLocal se ha medido con graficas NVIDIA; con AMD e Intel, Ollama usa Vulkan "
+                  "y deberia ir, pero nadie lo ha comprobado aun.") if tipo in ("amd", "intel") else ""
+    if tipo not in DEDICADAS or total < MINIMO_GB - 0.25:  # 0,25 de margen: una de "6 GB" a veces dice 5,9
+        porque = {"integrada": "este PC solo tiene la grafica integrada del procesador",
+                  "ninguna": "este PC no tiene tarjeta grafica"}.get(
+                      tipo, "este PC no tiene una grafica dedicada NVIDIA, AMD o Intel")
+        if tipo in DEDICADAS:
+            porque = f"la grafica de este PC tiene {_gb(total)} GB"
+        return {"modelo": SIN_IA, "nivel": "sin_ia", "num_ctx": VENTANA, "capas_grafica": 0, "uso_estimado_gb": 0.0,
+                "instalado": instalado,
+                "motivo": f"No compatible con la IA: {porque}, y la IA necesita una grafica dedicada de "
+                          f"{_gb(MINIMO_GB)} GB o mas (recomendado {_gb(RECOMENDADO_GB)} GB). LectorLocal funciona sin "
+                          "ella: mapa_archivo y buscar_en_archivo van igual de rapido." + sin_probar}
+    pesos, kb = next((p, k) for nombre, p, k in MODELOS if nombre == MODELO_IA)
+    presupuesto, entero = total - RESERVA_MIN_GB, uso_gb(pesos, kb)
+    if presupuesto >= entero:
+        capas, uso, nivel = CAPAS_IA, entero, "rapida"
+        motivo = (f"Compatible: tu grafica ({_gb(total)} GB) tiene sitio para toda la IA (unos {_gb(uso)} GB) y deja "
+                  f"{_gb(RESERVA_MIN_GB)} GB libres para Windows, VS Code y el navegador.")
+    else:
+        capas = max(0, min(CAPAS_IA - 1, int((presupuesto - FIJO_CAPAS_GB) / GB_POR_CAPA + 1e-9)))
+        uso, nivel = FIJO_CAPAS_GB + capas * GB_POR_CAPA, "algo_lenta"
+        mas = round((lentitud(capas) - 1) * 10) * 10
+        motivo = (f"Compatible, algo mas lenta: con {_gb(total)} GB, dejando {_gb(RESERVA_MIN_GB)} GB libres para "
+                  f"Windows, caben {capas} de las {CAPAS_IA} partes de la IA en la grafica y el resto va al "
+                  f"procesador (un {mas} % mas lenta, mas o menos). Con {_gb(RECOMENDADO_GB)} GB cabria entera.")
+    return {"modelo": MODELO_IA, "nivel": nivel, "num_ctx": VENTANA, "capas_grafica": capas,
+            "uso_estimado_gb": round(uso, 1), "instalado": instalado, "motivo": motivo + sin_probar}
 
 
 def _gb(valor: float) -> str:
@@ -326,9 +339,8 @@ def _bloque(eleccion: dict, grafica: dict, recomendado: dict) -> list:
         INICIO,
         "#     'auto' = lo recomendado para tu grafica. analizar_grafica.py rellena 'grafica' y 'recomendado'.",
         "lector:",
-        f"  modelo: {elegido('modelo'):<22} # auto, o un modelo de Ollama, p. ej. \"qwen2.5-coder:3b\"",
+        f"  modelo: {elegido('modelo'):<22} # auto, ninguno (sin IA) o un modelo de Ollama, p. ej. \"qwen2.5-coder:7b\"",
         f"  num_ctx: {elegido('num_ctx'):<21} # auto, o la ventana en tokens (p. ej. 8192)",
-        f"  paralelo: {elegido('paralelo'):<20} # auto, o cuantos bloques se leen a la vez (1, 2 o 4)",
         "  grafica:                       # la escribe analizar_grafica.py",
         f"    nombre: {_yaml(grafica['nombre'])}",
         f"    vram_gb: {grafica['vram_gb']:.1f}",
@@ -394,19 +406,17 @@ def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = FICHA, graf
         en_uso = (f"en uso ahora: {_gb(grafica['en_uso_gb'])} GB" if grafica.get("medido", True)
                   else "lo que esta en uso no se puede medir")
         print(f"Grafica: {grafica['nombre']}" + (f" ({_gb(grafica['vram_gb'])} GB; {en_uso})" if grafica["vram_gb"] else ""))
-        print(f"Recomendado: {recomendado['modelo']}, ventana de {recomendado['num_ctx']} tokens, "
-              f"{recomendado['paralelo']} bloque(s) a la vez")
-        print(f"Por que: {recomendado['motivo']}")
-        if not recomendado["instalado"]:
-            print(f"No lo tienes en Ollama. Descargalo con:  ollama pull {recomendado['modelo']}")
-        if recomendado.get("mejor_si_lo_descargas"):
-            print(f"Iria mejor con {recomendado['mejor_si_lo_descargas']}:  ollama pull {recomendado['mejor_si_lo_descargas']}"
-                  "  (en cuanto lo tengas, LectorLocal pasa a usarlo solo)")
+        print(recomendado["motivo"])
+        if recomendado["modelo"] != SIN_IA:
+            print(f"IA: {recomendado['modelo']}, {recomendado['capas_grafica']} de {CAPAS_IA} partes en la grafica"
+                  + ("" if recomendado["instalado"] else " (aun no esta descargado: se descarga al instalar)"))
+            print(f"Aviso: mientras la IA trabaja, y hasta 5 minutos despues, ocupa unos "
+                  f"{_gb(recomendado['uso_estimado_gb'])} GB de la grafica. No conviene usarla mientras juegas o haces "
+                  "tareas pesadas con la grafica: las dos cosas irian mas lentas.")
         if guardar:
             eleccion = leer_seccion(ruta)
             print(f"Guardado en {ruta} (seccion lector). Con 'auto' se usa lo recomendado; "
-                  f"ahora: modelo={eleccion.get('modelo', 'auto')}, num_ctx={eleccion.get('num_ctx', 'auto')}, "
-                  f"paralelo={eleccion.get('paralelo', 'auto')}.")
+                  f"ahora: modelo={eleccion.get('modelo', 'auto')}, num_ctx={eleccion.get('num_ctx', 'auto')}.")
     return grafica, recomendado
 
 

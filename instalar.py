@@ -145,7 +145,14 @@ def ollama(recomendado: dict) -> None:
     paso(3, "Ollama y su modelo")
     base = analizar_grafica.OLLAMA
     eleccion = analizar_grafica.leer_seccion(analizar_grafica.ruta_config()).get("modelo")
-    modelo = ollama_local.nombre_completo(str(eleccion if eleccion not in (None, "", "auto") else recomendado["modelo"]))
+    elegido = str(eleccion if eleccion not in (None, "", "auto") else recomendado["modelo"])
+    if elegido == analizar_grafica.SIN_IA:
+        print("  Sin IA: tu grafica no llega al minimo, asi que no instalo Ollama ni descargo el modelo (unos 7 GB")
+        print("  menos). LectorLocal funciona con mapa_archivo y buscar_en_archivo. Si quieres la IA igualmente (ira")
+        print(f"  lenta), pon modelo: \"{analizar_grafica.MODELO_IA}\" en {analizar_grafica.ruta_config()} y vuelve a")
+        print("  ejecutar el instalador.")
+        return
+    modelo = ollama_local.nombre_completo(elegido)
     if ollama_local.ejecutable() is None and not ollama_local.abierto(base) and not instalar_ollama(modelo):
         return
     if not ollama_local.abrir(base):

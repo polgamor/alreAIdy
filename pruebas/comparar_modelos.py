@@ -7,6 +7,17 @@
 # (el resto, al procesador; 0 = todo en el procesador, como en un PC sin grafica). Por ejemplo,
 # qwen2.5-coder:7b/1/14 pone 14 de sus 28 capas en la grafica. Antes de cada variante se vacia la grafica.
 # La ventana se cambia con LECTOR_NUM_CTX (p. ej. 4096).
+#
+# Medido el 29-11-2026 (RTX 5050 de 8 GB, i5-14500HX, 16 GB de RAM, Ollama 0.40.5), los 4 casos:
+#   7b, 28 de 28 capas en la grafica: 10/12, 7/7, 6/6 | 71 s  | 4,8 GB de grafica
+#   7b, 21 capas:                      igual            | 97 s  | 3,7 GB
+#   7b, 14 capas:                      igual            | 125 s | 2,8 GB
+#   7b,  7 capas:                      igual            | 158 s | 1,8 GB
+#   7b,  0 capas (solo procesador):    igual            | 385 s | 0,2 GB
+#   7b con ventana 4096:               11/12, 6/7, 6/6  | 84 s  | 4,7 GB (ahorra poco)
+#   3b y 1.5b: preguntar_a_archivo no sirve (0/7, 0/6: contestan NADA a los bloques que si tienen que ver).
+# Repartir el 7b entre grafica y procesador da las mismas respuestas, solo mas despacio. Con 2 bloques a la
+# vez no cambia nada: Ollama atiende de uno en uno (OLLAMA_NUM_PARALLEL=1 por defecto).
 import json
 import os
 import subprocess
@@ -100,7 +111,7 @@ def medir(modelo, paralelo, capas=None):
     pico.parar.set()
     pico.join()
     pesos = next(((w, kb) for nombre, w, kb in g.MODELOS if nombre == modelo), None)
-    estimada = g.uso_gb(pesos[0], pesos[1], s.NUM_CTX, paralelo) if pesos else None
+    estimada = g.uso_gb(pesos[0], pesos[1], s.NUM_CTX) if pesos else None
     medida = (pico.maximo - base) if pico.maximo is not None and base is not None else None
     s._post = _post_de_verdad
     if capas is not None:
