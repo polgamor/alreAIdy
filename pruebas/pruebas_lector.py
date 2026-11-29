@@ -177,6 +177,16 @@ _, l, c = s._leer(p)
 espera("UTF-8 con BOM y sin salto final -> sin BOM, 2 lineas", l == ["uno", "dos"] and c == "utf-8", (l, c))
 espera("binario -> ERROR que explica que hay que pasarlo a texto",
        "binario" in s.mapa_archivo(archivo("x.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00")))
+pdf = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< /Length 900 /Filter /FlateDecode >>\nstream\n" + bytes(range(256)) * 4
+espera("PDF normal -> ERROR que dice que es un PDF y como pasarlo a texto",
+       "es un PDF" in s.mapa_archivo(archivo("normal.pdf", pdf)) and "pdftotext" in s.mapa_archivo(archivo("normal.pdf", pdf)))
+metadatos = (b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< /Type /Metadata >>\nstream\n<x:xmpmeta>"
+             + b'<rdf:Description dc:title="Informe de la biblioteca"/>\n' * 300 + b"</x:xmpmeta>\nendstream\n")
+r = s.mapa_archivo(archivo("con_metadatos.pdf", metadatos + bytes(range(256)) * 4))
+espera("PDF con 16 KB de texto delante (sin nulos en los primeros 8 KB) -> tambien lo reconoce",
+       b"\x00" not in metadatos and r.startswith("ERROR:") and "es un PDF" in r, r[:200])
+espera("PDF sin extension .pdf -> lo reconoce igual (por como empieza)",
+       "es un PDF" in s.mapa_archivo(archivo("descarga", metadatos + bytes(range(256)))))
 espera("vacio -> ERROR", "vacio" in s.mapa_archivo(archivo("vacio.txt", b"\n\n  \n")))
 espera("no existe -> ERROR con la ruta", s.mapa_archivo(os.path.join(tmp, "no.txt")).startswith("ERROR: no existe"))
 r = s.mapa_archivo(tmp)

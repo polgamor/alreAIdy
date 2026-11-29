@@ -168,6 +168,10 @@ def _leer(ruta: str):
         raise ErrorLector(f"no puedo abrir {ruta}: no hay permiso para leerlo, o otro programa lo tiene bloqueado")
     except OSError as e:
         raise ErrorLector(f"no puedo leer {ruta} ({e.strerror or e})")
+    if datos.startswith(b"%PDF-"):
+        # Todos los PDF empiezan asi. Se mira aparte porque algunos llevan delante mucho texto (sus metadatos) y
+        # en los primeros 8 KB no hay ningun caracter nulo: se tomarian por texto y la IA leeria basura.
+        raise ErrorLector(f"{ruta} es un PDF: pasalo antes a texto (con pdftotext, por ejemplo) y lee ese texto")
     if datos.startswith((b"\xff\xfe", b"\xfe\xff")):
         # UTF-16: por ejemplo, lo que escribe '>' en Windows PowerShell 5.1
         texto, codificacion = datos.decode("utf-16", errors="replace"), "utf-16"
