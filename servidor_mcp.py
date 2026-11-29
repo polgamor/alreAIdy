@@ -22,7 +22,7 @@ pones, mandan sobre el archivo:
   LECTOR_MODELO    modelo de Ollama, o 'ninguno' para no usar la IA
   LECTOR_NUM_CTX   ventana del modelo, en tokens
   LECTOR_PARALELO  bloques que se le piden a Ollama a la vez (1; mas solo sirve con OLLAMA_NUM_PARALLEL)
-  LECTOR_OLLAMA    direccion de Ollama (http://localhost:11434)
+  LECTOR_OLLAMA    direccion de Ollama (http://127.0.0.1:11434)
   LECTOR_TIMEOUT   segundos maximos por llamada a Ollama (600)
 """
 import ast
@@ -63,7 +63,9 @@ def _entero(valor, defecto: int) -> int:
         return defecto
 
 
-OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://localhost:11434").rstrip("/")
+# 127.0.0.1 y no localhost: en Windows, localhost prueba antes IPv6 (::1), donde Ollama no escucha, y cada
+# llamada esperaba 2 s a que fallara (medido el 29-11-2026).
+OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
 # Un LECTOR_TIMEOUT mal puesto (texto, vacio, 0 o negativo) no puede dejar el servidor sin arrancar.
 TIMEOUT = _entero(os.environ.get("LECTOR_TIMEOUT"), 600)
 if TIMEOUT <= 0:

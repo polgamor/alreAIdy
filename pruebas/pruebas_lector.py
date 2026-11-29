@@ -1029,6 +1029,84 @@ con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 del os.environ["LECTORLOCAL_SI"]
 sys.stdin = stdin_antes
 
+print("\n== El comando lectorlocal: en el PATH de tu usuario (simulado) y su estado")
+carpeta_prueba = tempfile.mkdtemp()
+carpeta_bin = instalar.escribir_comando(carpeta_prueba)
+with open(os.path.join(carpeta_bin, "lectorlocal.cmd"), "rb") as f:
+    cmd = f.read()
+espera("bin\\lectorlocal.cmd lanza lectorlocal.py con el Python de LectorLocal (y saltos de linea de Windows)",
+       b"set LECTORLOCAL_NOMBRE=lectorlocal\r\n" in cmd
+       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %*\r\n' in cmd, cmd)
+espera("PATH: la carpeta bin va al final, una sola vez, y lo demas (con sus %VARIABLES%) queda igual",
+       instalar.path_con(r"C:\Windows;%USERPROFILE%\bin", carpeta_bin) == rf"C:\Windows;%USERPROFILE%\bin;{carpeta_bin}"
+       and instalar.path_con(rf"C:\Windows;{carpeta_bin.upper()}", carpeta_bin) == rf"C:\Windows;{carpeta_bin.upper()}")
+espera("PATH vacio, o con ';' al final", instalar.path_con("", carpeta_bin) == carpeta_bin
+       and instalar.path_con("C:\\A;", carpeta_bin) == f"C:\\A;{carpeta_bin}")
+espera("PATH: quitarla deja lo demas igual", instalar.path_sin(rf"C:\A;{carpeta_bin};C:\B", carpeta_bin) == r"C:\A;C:\B")
+otra_instalacion = tempfile.mkdtemp()
+os.makedirs(os.path.join(otra_instalacion, "bin"))
+for nombre in (os.path.join("bin", "lectorlocal.cmd"), "lectorlocal.py"):
+    open(os.path.join(otra_instalacion, nombre), "w").close()
+otra_bin = os.path.join(otra_instalacion, "bin")
+espera("reconoce el comando de otra instalacion de LectorLocal en el PATH (y no confunde la propia)",
+       instalar._otro_comando(f"C:\\A;{otra_bin}", carpeta_bin) == otra_bin
+       and instalar._otro_comando(f"C:\\A;{carpeta_bin}", carpeta_bin) is None)
+registro = {"path": r"C:\Windows", "tipo": 2}
+guardados = (instalar._leer_path_usuario, instalar._guardar_path_usuario, instalar.escribir_comando)
+instalar._leer_path_usuario = lambda: (registro["path"], registro["tipo"])
+instalar._guardar_path_usuario = lambda valor, tipo: registro.update(path=valor, tipo=tipo)
+instalar.escribir_comando = lambda carpeta=None: carpeta_bin
+stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    puesto, otra_vez = instalar.comando(), instalar.comando()
+espera("el instalador lo pone en tu PATH una vez, y dice que se usa en una ventana nueva",
+       puesto and otra_vez and registro["path"] == rf"C:\Windows;{carpeta_bin}" and registro["tipo"] == 2
+       and "ventana nueva" in salida.getvalue() and "Ya estaba" in salida.getvalue(), (registro, salida.getvalue()))
+registro["path"] = rf"C:\Windows;{otra_bin}"
+with contextlib.redirect_stdout(io.StringIO()):
+    instalar.comando()
+espera("si el comando es el de otra instalacion, sin nadie delante lo deja como estaba",
+       registro["path"] == rf"C:\Windows;{otra_bin}", registro)
+os.environ["LECTORLOCAL_SI"] = "1"
+with contextlib.redirect_stdout(io.StringIO()):
+    instalar.comando()
+del os.environ["LECTORLOCAL_SI"]
+espera("y si se le dice que si, cambia la otra por esta", registro["path"] == rf"C:\Windows;{carpeta_bin}", registro)
+sys.stdin = stdin_antes
+instalar._leer_path_usuario, instalar._guardar_path_usuario, instalar.escribir_comando = guardados
+
+import lectorlocal  # noqa: E402
+guardados = (instalar._claude, lectorlocal._ollama, lectorlocal._codex, g.modelos_instalados)
+instalar._claude, lectorlocal._ollama, lectorlocal._codex = (lambda: None), (lambda: "abierto"), (lambda: "no instalado")
+g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
+
+
+def estado_con(vram, eleccion=None):
+    """Lo que escribe 'lectorlocal' (sin nada mas) con una grafica NVIDIA de vram GB."""
+    con_grafica(vram, eleccion)
+    salida = io.StringIO()
+    with contextlib.redirect_stdout(salida):
+        codigo = lectorlocal.main([])
+    return codigo, salida.getvalue()
+
+
+codigo, texto = estado_con(6.0)
+espera("lectorlocal: el estado, con la grafica, donde va la IA, si esta descargada y los agentes",
+       codigo == 0 and "(6,0 GB): compatible, algo mas lenta" in texto and "24 de 28 partes en la grafica" in texto
+       and "; descargado" in texto and "Claude Code:  no instalado" in texto and "Ollama:       abierto" in texto, texto)
+codigo, texto = estado_con(4.0)
+espera("con una grafica que no llega: dice que va sin IA y por que", "sin IA (la grafica no llega al minimo)" in texto, texto)
+codigo, texto = estado_con(8.0, {"modelo": "ninguno"})
+espera("con modelo: ninguno: dice que la IA esta quitada a mano", "sin IA (modelo: ninguno)" in texto, texto)
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    codigo = lectorlocal.main(["inventada"])
+espera("una orden que no existe: lo dice, ensena la ayuda y acaba con error",
+       codigo == 2 and "No conozco la orden" in salida.getvalue() and "ayuda" in salida.getvalue(), salida.getvalue())
+instalar._claude, lectorlocal._ollama, lectorlocal._codex, g.modelos_instalados = guardados
+con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
+
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
 falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
 os.makedirs(os.path.join(falso, "mcp"))

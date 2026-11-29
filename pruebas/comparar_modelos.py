@@ -31,6 +31,10 @@ import prueba_ollama as p  # noqa: E402  (importa tambien el servidor)
 
 s = p.s
 g = s.grafica_local
+# Las capas en la grafica las pone este script (num_gpu en cada llamada) sin que el servidor lo sepa: su aviso
+# de grafica ocupada creeria que hay un juego abierto y sacaria el modelo tras cada consulta, y medir costaria
+# recargarlo cada vez.
+s._aviso_grafica = lambda: ""
 OLLAMA = s.OLLAMA
 
 

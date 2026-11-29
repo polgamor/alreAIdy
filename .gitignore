@@ -19,3 +19,5 @@ CLAUDE.md
 carga_masiva.txt
 
 assets/
+# El comando lectorlocal: lo crea el instalador en cada PC
+bin/

@@ -41,7 +41,7 @@ CODEX_ESPERA_SEG = 1800
 OLLAMA_INSTALADOR = "https://ollama.com/download/OllamaSetup.exe"  # el oficial: se instala sin administrador
 INICIO_CODEX = f"# >>> LectorLocal ({NOMBRE}): lo escribe su instalador y lo rehace cada vez que se instala"
 FIN_CODEX = f"# <<< LectorLocal ({NOMBRE})"
-PASOS = 6
+PASOS = 7
 
 sys.path.insert(0, AQUI)
 import analizar_grafica  # noqa: E402
@@ -212,14 +212,23 @@ def _registrado_igual(salida: str, orden: list) -> bool:
     return normal(_campo(salida, "Command")) == normal(orden[0]) and normal(_campo(salida, "Args")) == normal(orden[1])
 
 
+def _claude():
+    """Donde esta el comando claude (Claude Code), o None si no lo encuentro."""
+    return shutil.which("claude") or next(
+        (c for c in (os.path.expanduser(r"~\.local\bin\claude.exe"), os.path.expanduser("~/.local/bin/claude"))
+         if os.path.isfile(c)), None)
+
+
+def _carpeta_codex() -> str:
+    return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+
+
 def claude_code():
     """True si queda registrado, False si no se ha podido y None si no tienes Claude Code."""
     paso(4, "Registro en Claude Code, para todos tus proyectos")
     orden = [PY_VENV, SERVIDOR]
     a_mano = f'claude mcp add {NOMBRE} --scope user -- "{PY_VENV}" "{SERVIDOR}"'
-    claude = shutil.which("claude") or next(
-        (c for c in (os.path.expanduser(r"~\.local\bin\claude.exe"), os.path.expanduser("~/.local/bin/claude"))
-         if os.path.isfile(c)), None)
+    claude = _claude()
     if not claude:
         print(f"  No tienes Claude Code (o no encuentro el comando claude). Si lo instalas, vuelve a ejecutar "
               f"el instalador, o a mano:\n    {a_mano}")
@@ -316,7 +325,7 @@ def codex():
     """True si queda registrado, False si no se ha podido y None si no tienes Codex. Se escribe en su
     config.toml porque 'codex mcp add' no deja poner el tiempo de espera."""
     paso(5, "Registro en Codex, para todos tus proyectos")
-    carpeta = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    carpeta = _carpeta_codex()
     if not (shutil.which("codex") or os.path.isdir(carpeta)):
         print("  No tienes Codex (o no lo encuentro). Si lo instalas, vuelve a ejecutar el instalador.")
         return None
@@ -357,8 +366,111 @@ def codex():
     return True
 
 
+# ---------------------------------------------------------------- el comando lectorlocal
+
+def escribir_comando(carpeta: str = AQUI) -> str:
+    """Crea bin\\<nombre>.cmd en la carpeta de LectorLocal: lanza lectorlocal.py con su Python. Devuelve la
+    carpeta bin, que es la que va al PATH (solo ella: el resto de archivos no son comandos)."""
+    carpeta_bin = os.path.join(carpeta, "bin")
+    os.makedirs(carpeta_bin, exist_ok=True)
+    with open(os.path.join(carpeta_bin, f"{NOMBRE}.cmd"), "w", encoding="ascii", newline="\r\n") as f:
+        f.write("@echo off\n"
+                f"rem LectorLocal: lo escribe su instalador. Escribe '{NOMBRE} ayuda' para ver lo que hace.\n"
+                "setlocal\n"
+                f"set LECTORLOCAL_NOMBRE={NOMBRE}\n"
+                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %*\n')
+    return carpeta_bin
+
+
+def _misma_carpeta(entrada: str, carpeta: str) -> bool:
+    entrada = os.path.expandvars(entrada.strip().strip('"'))
+    return bool(entrada) and os.path.normcase(os.path.normpath(entrada)) == os.path.normcase(os.path.normpath(carpeta))
+
+
+def path_con(path: str, carpeta: str, quitar: str = None) -> str:
+    """El PATH con carpeta al final (si no estaba) y sin quitar (la de otra instalacion). Lo demas, tal cual."""
+    partes = [p for p in (path.split(";") if path else []) if not (quitar and _misma_carpeta(p, quitar))]
+    if not any(_misma_carpeta(p, carpeta) for p in partes):
+        while partes and not partes[-1].strip():  # sin ';' colgando antes de la nueva
+            partes.pop()
+        partes.append(carpeta)
+    return ";".join(partes)
+
+
+def path_sin(path: str, carpeta: str) -> str:
+    """El PATH sin carpeta. Lo demas, tal cual."""
+    return ";".join(p for p in (path.split(";") if path else []) if not _misma_carpeta(p, carpeta))
+
+
+def _otro_comando(path: str, carpeta_bin: str):
+    """La carpeta bin de otra instalacion de LectorLocal que ya pone este mismo comando en el PATH, o None."""
+    for entrada in path.split(";") if path else []:
+        entrada = os.path.expandvars(entrada.strip().strip('"'))
+        if (entrada and not _misma_carpeta(entrada, carpeta_bin)
+                and os.path.isfile(os.path.join(entrada, f"{NOMBRE}.cmd"))
+                and os.path.isfile(os.path.join(entrada, os.pardir, "lectorlocal.py"))):
+            return os.path.abspath(entrada)
+    return None
+
+
+def _leer_path_usuario():
+    """(valor, tipo) del PATH de tu usuario, tal cual esta en el registro (con sus %VARIABLES% sin cambiar)."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as clave:
+        try:
+            return winreg.QueryValueEx(clave, "Path")
+        except FileNotFoundError:
+            return "", winreg.REG_EXPAND_SZ
+
+
+def _guardar_path_usuario(valor: str, tipo: int) -> None:
+    """Guarda el PATH de tu usuario (sin permisos de administrador) y avisa a Windows: las ventanas que se
+    abran desde ahora ya lo ven."""
+    import ctypes
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as clave:
+        winreg.SetValueEx(clave, "Path", 0, tipo, valor)
+    try:  # WM_SETTINGCHANGE a todas las ventanas, como hace Windows al cambiarlo a mano
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000,
+                                                 ctypes.byref(ctypes.c_ulong()))
+    except Exception:
+        pass
+
+
+def comando() -> bool:
+    """El comando lectorlocal en el PATH de tu usuario. True si queda puesto (o ya lo estaba)."""
+    paso(6, f"El comando {NOMBRE}: el estado, cambiar ajustes o desinstalarlo")
+    carpeta_bin = escribir_comando()
+    if os.name != "nt":
+        print(f"  Lo tienes en {carpeta_bin}: anade esa carpeta a tu PATH para usarlo.")
+        return True
+    a_mano = os.path.join(carpeta_bin, f"{NOMBRE}.cmd")
+    try:
+        path, tipo = _leer_path_usuario()
+    except OSError as e:
+        print(f"  No he podido leer tu PATH ({e}). Puedes usarlo igual escribiendo la ruta entera:\n    {a_mano}")
+        return False
+    otra = _otro_comando(path, carpeta_bin)
+    if otra and not preguntar(f"El comando {NOMBRE} es ahora el de {os.path.dirname(otra)}. Lo cambio al de {AQUI}?",
+                              False):
+        print(f"  Lo dejo como estaba: {NOMBRE} sigue siendo el de {os.path.dirname(otra)}.")
+        return True
+    nuevo = path_con(path, carpeta_bin, quitar=otra)
+    if nuevo == path:
+        print(f"  Ya estaba: escribe {NOMBRE} en una ventana de cmd o PowerShell.")
+        return True
+    try:
+        _guardar_path_usuario(nuevo, tipo)
+    except OSError as e:
+        print(f"  No he podido ponerlo en tu PATH ({e}). Puedes usarlo igual escribiendo la ruta entera:\n    {a_mano}")
+        return False
+    print(f"  Listo: en una ventana nueva de cmd o PowerShell, escribe {NOMBRE} (en la terminal de VS Code, "
+          "cierra y vuelve a abrir VS Code antes).")
+    return True
+
+
 def prueba() -> bool:
-    paso(6, "Prueba: el servidor arranca y responde")
+    paso(7, "Prueba: el servidor arranca y responde")
     p = subprocess.Popen([PY_VENV, SERVIDOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     reloj = threading.Timer(90, p.kill)
     reloj.start()
@@ -398,11 +510,13 @@ def main() -> None:
     recomendado = grafica()
     ollama(recomendado)
     en_claude, en_codex = claude_code(), codex()
+    con_comando = comando()
     funciona = prueba()
     agentes = [nombre for nombre, hecho in (("Claude Code", en_claude), ("Codex", en_codex)) if hecho]
-    if funciona and agentes and False not in (en_claude, en_codex):
+    if funciona and agentes and con_comando and False not in (en_claude, en_codex):
         print(f"\nListo. Abre una conversacion nueva en {' o en '.join(agentes)}: ya puede usar LectorLocal "
               "cuando le haga falta.")
+        print(f"Para ver el estado, cambiar el modelo o desinstalarlo: {NOMBRE} (en una ventana nueva).")
         return
     if not agentes and en_claude is None and en_codex is None:
         print("\nNo he encontrado ni Claude Code ni Codex: instala uno y vuelve a ejecutar el instalador.")

@@ -22,7 +22,9 @@ import subprocess
 import urllib.request
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://localhost:11434").rstrip("/")
+# 127.0.0.1 y no localhost: en Windows, localhost prueba antes IPv6 (::1), donde Ollama no escucha, y cada
+# llamada esperaba 2 s a que fallara (medido el 29-11-2026).
+OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
 
 
 def ruta_config(carpeta: str = AQUI) -> str:
