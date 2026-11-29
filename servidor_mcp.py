@@ -131,14 +131,24 @@ def _lenguaje(ruta: str) -> str:
 def _leer(ruta: str):
     """Lee un archivo de texto y lo parte en lineas con la misma numeracion que
     un editor (y que los agentes al leerlo): solo cuentan los saltos de linea."""
-    ruta = os.path.abspath(os.path.expanduser(ruta.strip().strip('"')))
+    ruta = ruta.strip().strip('"')
+    if len(ruta) > 1 and ruta[0] == ruta[-1] == "'":  # 'C:\...', como la pone PowerShell
+        ruta = ruta[1:-1]
+    ruta = os.path.abspath(os.path.expanduser(ruta))
+    if os.path.isdir(ruta):
+        raise ErrorLector(f"{ruta} es una carpeta: pasa la ruta de uno de sus archivos")
     if not os.path.isfile(ruta):
         raise ErrorLector(f"no existe el archivo {ruta} (pasa la ruta completa)")
-    tamano = os.path.getsize(ruta)
-    if tamano > MAX_BYTES:
-        raise ErrorLector(f"{ruta} ocupa {tamano // 2**20} MB y el tope es {MAX_BYTES // 2**20} MB")
-    with open(ruta, "rb") as f:
-        datos = f.read()
+    try:
+        tamano = os.path.getsize(ruta)
+        if tamano > MAX_BYTES:
+            raise ErrorLector(f"{ruta} ocupa {tamano // 2**20} MB y el tope es {MAX_BYTES // 2**20} MB")
+        with open(ruta, "rb") as f:
+            datos = f.read()
+    except PermissionError:
+        raise ErrorLector(f"no puedo abrir {ruta}: no hay permiso para leerlo, o otro programa lo tiene bloqueado")
+    except OSError as e:
+        raise ErrorLector(f"no puedo leer {ruta} ({e.strerror or e})")
     if datos.startswith((b"\xff\xfe", b"\xfe\xff")):
         # UTF-16: por ejemplo, lo que escribe '>' en Windows PowerShell 5.1
         texto, codificacion = datos.decode("utf-16", errors="replace"), "utf-16"
@@ -900,14 +910,15 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "") -> str:
     """
     try:
         inicio = time.time()
-        _preparar()
+        # Primero lo que se comprueba al instante: con una ruta o un filtro mal puestos no se espera a Ollama
         ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre = _lenguaje(ruta), os.path.basename(ruta)
         try:
             regex = re.compile(filtro, re.IGNORECASE) if filtro else None
         except re.error as e:
             return f"ERROR: filtro no valido ({e})"
-        bloques = _bloques(lineas)
+        _preparar()
+        bloques = _bloques(lineas)  # despues de _preparar: el tamano de los bloques depende del modelo
         leer = [b for b in bloques if regex is None or any(regex.search(lineas[n - 1]) for n in range(b[0], b[1] + 1))]
         if not leer:
             return f"Ninguna linea cumple el filtro {filtro!r}: amplialo o quitalo."
@@ -1098,10 +1109,10 @@ def preguntar_a_archivo(ruta: str, pregunta: str) -> str:
         inicio = time.time()
         if not pregunta.strip():
             return "ERROR: falta la pregunta"
+        ruta, lineas, _ = _leer(ruta)  # antes que Ollama: con una ruta mal puesta no se espera a nada
         _preparar()
-        ruta, lineas, _ = _leer(ruta)
         lenguaje, nombre, total = _lenguaje(ruta), os.path.basename(ruta), len(lineas)
-        bloques = _bloques(lineas)
+        bloques = _bloques(lineas)  # despues de _preparar: el tamano de los bloques depende del modelo
         # Medido: con solo el numero, el modelo a veces se lo inventa (de 10 en 10). Con un trozo
         # literal de la linea, Python puede comprobar cada cita y corregirla.
         citar = ("Cada dato lleva un trozo corto copiado tal cual de su linea, entre comillas invertidas, y el "

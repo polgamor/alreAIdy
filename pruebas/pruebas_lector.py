@@ -162,6 +162,22 @@ espera("binario -> ERROR que explica que hay que pasarlo a texto",
        "binario" in s.mapa_archivo(archivo("x.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00")))
 espera("vacio -> ERROR", "vacio" in s.mapa_archivo(archivo("vacio.txt", b"\n\n  \n")))
 espera("no existe -> ERROR con la ruta", s.mapa_archivo(os.path.join(tmp, "no.txt")).startswith("ERROR: no existe"))
+r = s.mapa_archivo(tmp)
+espera("una carpeta -> ERROR que dice que es una carpeta (no que no existe)",
+       r.startswith("ERROR:") and "es una carpeta" in r and "no existe" not in r, r)
+espera("ruta entre comillas simples (como la pone PowerShell) -> se lee",
+       not s.mapa_archivo(f"'{api}'").startswith("ERROR"), s.mapa_archivo(f"'{api}'")[:200])
+
+
+def sin_permiso(*args, **kwargs):
+    raise PermissionError(13, "Permission denied")
+
+
+s.open = sin_permiso  # el open del servidor: como un archivo bloqueado por otro programa
+r = s.buscar_en_archivo(api, "prestar")
+del s.open
+espera("sin permiso o bloqueado -> ERROR en castellano que lo explica",
+       r.startswith("ERROR: no puedo abrir") and "bloqueado" in r, r)
 sql = archivo("volcado.sql", ("CREATE TABLE `socios` (\n  id int\n);\n"
                               + "".join(f"INSERT INTO `socios` VALUES ({i});\n" for i in range(500))
                               + "INSERT INTO `libros` VALUES (1);\n").encode())
@@ -548,6 +564,17 @@ s.ollama_local = OllamaSimulado(abierto=True, tiene=())
 s._descarga.clear()
 r = s.localizar_en_archivo(api, "algo")
 espera("lo que ve Claude mientras se descarga: 'ESPERA: ...'", r.startswith("ESPERA: LectorLocal esta descargando"), r)
+s.ollama_local = cerrado = OllamaSimulado()  # instalado y cerrado: abrirlo tardaria
+r = s.localizar_en_archivo(os.path.join(tmp, "no.txt"), "algo")
+r2 = s.preguntar_a_archivo(tmp, "algo")
+r3 = s.localizar_en_archivo(api, "algo", filtro="(")
+espera("con IA y una ruta o un filtro mal puestos: lo dice al momento, sin abrir Ollama",
+       r.startswith("ERROR: no existe") and "es una carpeta" in r2 and "filtro no valido" in r3
+       and cerrado.aperturas == 0, (r, r2, r3, cerrado.aperturas))
+s.ollama_local = OllamaSimulado(instalado=False)
+r = s.preguntar_a_archivo(os.path.join(tmp, "no.txt"), "algo")
+espera("sin Ollama y con la ruta mal: dice lo de la ruta, que es lo que hay que arreglar primero",
+       r.startswith("ERROR: no existe"), r)
 
 print("\n== Registro en Codex (su config.toml), con media hora de espera por respuesta")
 import tomllib  # noqa: E402
