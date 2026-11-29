@@ -483,6 +483,21 @@ os.environ["LECTOR_MODELO"] = "otro:1b"
 preparar_de_verdad()
 espera("la variable LECTOR_MODELO manda sobre el archivo", s.MODELO == "otro:1b", s.MODELO)
 del os.environ["LECTOR_MODELO"]
+# Ya tenia el 3b y la grafica (8 GB) da para el 7b: usa el 3b hasta que el 7b este descargado
+g.modelos_instalados = lambda: {"qwen2.5-coder:3b"}
+g.guardar_seccion(config, {}, nvidia(8.0, 0.2), g.recomendar(nvidia(8.0, 0.2), {"qwen2.5-coder:3b"}))
+s._revisada, s._mejor_visto = True, None  # la misma grafica: por eso no se vuelve a analizar
+preparar_de_verdad()
+antes = s.MODELO
+preparar_de_verdad()
+g.modelos_instalados = lambda: {"qwen2.5-coder:3b", "qwen2.5-coder:7b"}  # el 7b, ya descargado
+preparar_de_verdad()
+espera("con un modelo mas pequeno ya instalado lo usa, y en cuanto descargas el mejor pasa a ese solo",
+       antes == "qwen2.5-coder:3b" and s.MODELO == "qwen2.5-coder:7b"
+       and "mejor_si_lo_descargas" not in g.leer_seccion(config)["recomendado"], (antes, s.MODELO))
+g.modelos_instalados = lambda: todos
+# como estaba para las pruebas de despues: el 3b elegido a mano
+g.guardar_seccion(config, {"modelo": "qwen2.5-coder:3b"}, nvidia(8.0, 0.2), g.recomendar(nvidia(8.0, 0.2), todos))
 
 
 class OllamaSimulado:

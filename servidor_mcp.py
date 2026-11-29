@@ -617,6 +617,7 @@ def _fallo(e: ErrorLector) -> str:
 
 
 _revisada = False  # la grafica se mira una vez por arranque del servidor
+_mejor_visto = None  # el modelo mejor que ya se vio descargado (para no volver a analizar en cada llamada)
 _descarga = {}     # el modelo que se esta bajando: modelo, estado, porcentaje, error, terminada
 
 
@@ -647,7 +648,7 @@ def _preparar() -> None:
          luego lo elegido en el archivo y, donde diga 'auto', lo recomendado.
       3. Ollama: si esta instalado pero cerrado, se abre.
       4. El modelo: si no esta descargado, se descarga en segundo plano y se avisa del avance."""
-    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, _revisada
+    global MODELO, NUM_CTX, PARALELO, CHARS_POR_BLOQUE, _revisada, _mejor_visto
     seccion = {}
     if grafica_local:
         ruta = grafica_local.ruta_config()
@@ -661,6 +662,18 @@ def _preparar() -> None:
                     grafica_local.analizar(guardar=True, mostrar=False, ruta=ruta, grafica=actual)
                     seccion = grafica_local.leer_seccion(ruta)
             except Exception:  # sin permiso para escribir, nvidia-smi colgado...: se sigue con lo que haya
+                pass
+        # Si ya tenia un modelo mas pequeno, se recomendo ese mientras no hubiera el mejor para la grafica.
+        # En cuanto el mejor esta descargado, se vuelve a analizar y se pasa a el (una vez por modelo).
+        mejor = (seccion.get("recomendado") or {}).get("mejor_si_lo_descargas") \
+            if isinstance(seccion.get("recomendado"), dict) else None
+        if mejor and mejor != _mejor_visto:
+            try:
+                if mejor in grafica_local.modelos_instalados():
+                    _mejor_visto = mejor
+                    grafica_local.analizar(guardar=True, mostrar=False, ruta=ruta)
+                    seccion = grafica_local.leer_seccion(ruta)
+            except Exception:
                 pass
     recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
 

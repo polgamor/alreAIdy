@@ -400,7 +400,8 @@ def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = FICHA, graf
         if not recomendado["instalado"]:
             print(f"No lo tienes en Ollama. Descargalo con:  ollama pull {recomendado['modelo']}")
         if recomendado.get("mejor_si_lo_descargas"):
-            print(f"Iria mejor con {recomendado['mejor_si_lo_descargas']}:  ollama pull {recomendado['mejor_si_lo_descargas']}")
+            print(f"Iria mejor con {recomendado['mejor_si_lo_descargas']}:  ollama pull {recomendado['mejor_si_lo_descargas']}"
+                  "  (en cuanto lo tengas, LectorLocal pasa a usarlo solo)")
         if guardar:
             eleccion = leer_seccion(ruta)
             print(f"Guardado en {ruta} (seccion lector). Con 'auto' se usa lo recomendado; "
