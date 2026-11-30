@@ -149,8 +149,7 @@ def ollama(recomendado: dict) -> None:
     if elegido == analizar_grafica.SIN_IA:
         print("  Sin IA: tu grafica no llega al minimo, asi que no instalo Ollama ni descargo el modelo (unos 7 GB")
         print("  menos). LectorLocal funciona con mapa_archivo y buscar_en_archivo. Si quieres la IA igualmente (ira")
-        print(f"  lenta), pon modelo: \"{analizar_grafica.MODELO_IA}\" en {analizar_grafica.ruta_config()} y vuelve a")
-        print("  ejecutar el instalador.")
+        print(f"  lenta), escribe '{NOMBRE} modelo {analizar_grafica.MODELO_IA}' en una ventana nueva.")
         return
     modelo = ollama_local.nombre_completo(elegido)
     if ollama_local.ejecutable() is None and not ollama_local.abierto(base) and not instalar_ollama(modelo):
@@ -161,6 +160,11 @@ def ollama(recomendado: dict) -> None:
     if modelo in ollama_local.modelos(base):
         print(f"  Ollama abierto y {modelo} ya descargado.")
         return
+    descargar_modelo(base, modelo)
+
+
+def descargar_modelo(base: str, modelo: str) -> bool:
+    """Descarga un modelo con Ollama ya abierto, ensenando el avance. True si queda descargado."""
     print(f"  Descargando {modelo}: solo la primera vez, tarda unos minutos ...")
     ultimo = None
     try:
@@ -170,8 +174,10 @@ def ollama(recomendado: dict) -> None:
                 print(f"\r  {texto:<40}", end="", flush=True)
                 ultimo = texto
         print(f"\r  {modelo} descargado.{' ' * 30}")
+        return True
     except Exception as e:
         print(f"\n  No se ha podido descargar ({e}). LectorLocal lo intentara solo la proxima vez que lo use tu agente.")
+        return False
 
 
 def preguntar(texto: str, defecto: bool, sin_consola=None) -> bool:

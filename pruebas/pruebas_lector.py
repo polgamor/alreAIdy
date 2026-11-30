@@ -1195,6 +1195,67 @@ if codex_antes is None:
 else:
     os.environ["CODEX_HOME"] = codex_antes
 
+print("\n== lectorlocal modelo: ver los modelos y cambiar el que se usa")
+
+
+def lectorlocal_dice(*argumentos):
+    """Lo que devuelve y escribe 'lectorlocal ...'."""
+    salida = io.StringIO()
+    with contextlib.redirect_stdout(salida):
+        codigo = lectorlocal.main(list(argumentos))
+    return codigo, salida.getvalue()
+
+
+class OllamaParaModelo:
+    nombre_completo = staticmethod(ollama_real.nombre_completo)
+
+    def ejecutable(self):
+        return "ollama.exe"
+
+    def abierto(self, base):
+        return True
+
+    def abrir(self, base):
+        return True
+
+
+guardados = (g.modelos_instalados, lectorlocal.ollama_local, instalar.descargar_modelo)
+g.modelos_instalados = lambda: {"qwen2.5-coder:7b", "qwen2.5-coder:3b"}
+descargas = []
+lectorlocal.ollama_local = OllamaParaModelo()
+instalar.descargar_modelo = lambda base, modelo: descargas.append(modelo) or True
+con_grafica(8.0)
+codigo, texto = lectorlocal_dice("modelo")
+espera("lectorlocal modelo: el de ahora (auto) y los que se pueden elegir, con lo medido de cada uno",
+       codigo == 0 and "> auto" in texto and "ninguno" in texto and "responde bien (medido)" in texto
+       and "no sirven" in texto and re.search(r"qwen2\.5-coder:7b +4,7 GB  descargado", texto) is not None, texto)
+analizada = g.leer_seccion(config)["grafica"]["analizada"]
+codigo, texto = lectorlocal_dice("modelo", "ninguno")
+sec = g.leer_seccion(config)
+espera("lectorlocal modelo ninguno: lo guarda sin tocar el analisis de la grafica (ni su fecha) y dice lo que cambia",
+       codigo == 0 and sec["modelo"] == "ninguno" and sec["recomendado"]["nivel"] == "rapida"
+       and sec["grafica"]["analizada"] == analizada and "sin IA" in texto and "conversacion nueva" in texto, (sec, texto))
+codigo, texto = lectorlocal_dice("modelo", "qwen2.5-coder:3b")
+espera("elegir el 3b avisa de que sus respuestas no sirven, y cual es el recomendado",
+       g.leer_seccion(config)["modelo"] == "qwen2.5-coder:3b" and "Ojo" in texto and "qwen2.5-coder:7b" in texto, texto)
+stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante (por ejemplo, lo lanza el agente)
+codigo, texto = lectorlocal_dice("modelo", "qwen2.5-coder:14b")
+espera("un modelo sin descargar, sin nadie delante: no lo descarga, y dice que lo hara LectorLocal al usarlo",
+       codigo == 0 and not descargas and "la primera vez que lo use" in texto, texto)
+os.environ["LECTORLOCAL_SI"] = "1"
+lectorlocal_dice("modelo", "qwen2.5-coder:14b")
+del os.environ["LECTORLOCAL_SI"]
+espera("y si se le dice que si, lo descarga ya", descargas == ["qwen2.5-coder:14b"], descargas)
+sys.stdin = stdin_antes
+codigo, texto = lectorlocal_dice("modelo", "mal nombre!")
+espera("un nombre que no es de un modelo: lo dice y no cambia nada",
+       codigo == 2 and "no parece" in texto and g.leer_seccion(config)["modelo"] == "qwen2.5-coder:14b", texto)
+codigo, texto = lectorlocal_dice("modelo", "AUTO")
+espera("lectorlocal modelo auto: vuelve al recomendado y dice cual es",
+       g.leer_seccion(config)["modelo"] == "auto" and "(ahora, qwen2.5-coder:7b)" in texto, texto)
+g.modelos_instalados, lectorlocal.ollama_local, instalar.descargar_modelo = guardados
+con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
+
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
 falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
 os.makedirs(os.path.join(falso, "mcp"))

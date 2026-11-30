@@ -350,7 +350,7 @@ def _bloque(eleccion: dict, grafica: dict, recomendado: dict) -> list:
         f"    nombre: {_yaml(grafica['nombre'])}",
         f"    vram_gb: {grafica['vram_gb']:.1f}",
         f"    en_uso_gb: {grafica['en_uso_gb']:.1f}",
-        f"    analizada: {_yaml(datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))}",
+        f"    analizada: {_yaml(grafica.get('analizada') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))}",
         "  recomendado:                   # la escribe analizar_grafica.py",
     ]
     lineas += [f"    {clave}: {_yaml(valor)}" for clave, valor in recomendado.items()]
@@ -398,6 +398,19 @@ def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict)
     with open(temporal, "w", encoding="utf-8", newline="") as f:
         f.write(salto.join(lineas))
     os.replace(temporal, ruta)  # de golpe: el servidor nunca lee un archivo a medias
+
+
+def elegir(ruta: str, **cambios) -> dict:
+    """Cambia lo elegido a mano en la seccion lector (p. ej. modelo="ninguno") sin tocar el analisis de la
+    grafica ni la recomendacion; si aun no hay analisis, lo hace antes. Devuelve la seccion como queda."""
+    seccion = leer_seccion(ruta)
+    if not isinstance(seccion.get("grafica"), dict) or not isinstance(seccion.get("recomendado"), dict):
+        analizar(guardar=True, mostrar=False, ruta=ruta)
+        seccion = leer_seccion(ruta)
+    eleccion = {clave: valor for clave, valor in seccion.items() if not isinstance(valor, dict)}
+    eleccion.update(cambios)
+    guardar_seccion(ruta, eleccion, seccion["grafica"], seccion["recomendado"])
+    return leer_seccion(ruta)
 
 
 # ---------------------------------------------------------------- todo junto

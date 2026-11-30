@@ -2,6 +2,7 @@
 cualquier ventana nueva de cmd o PowerShell.
 
     lectorlocal            el estado: tu grafica, el modelo de IA y en que agentes esta activo
+    lectorlocal modelo     los modelos que puedes elegir; con un nombre (auto, ninguno...), lo pone
     lectorlocal activar    lo pone en Claude Code y en Codex (en los que tengas)
     lectorlocal desactivar lo quita de ellos, sin borrar nada
     lectorlocal ayuda      lo que puede hacer
@@ -10,6 +11,7 @@ Tambien se puede lanzar a mano desde la carpeta de LectorLocal:  .venv\\Scripts\
 Solo usa la biblioteca estandar de Python (y los modulos de LectorLocal).
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,7 +79,7 @@ def _ollama() -> str:
     return "no instalado"
 
 
-def estado() -> int:
+def estado(argumentos=()) -> int:
     ruta = analizar_grafica.ruta_config()
     seccion = analizar_grafica.leer_seccion(ruta)
     grafica = seccion.get("grafica") if isinstance(seccion.get("grafica"), dict) else {}
@@ -136,25 +138,121 @@ def _en_agentes(activo: bool) -> int:
     return 0
 
 
-def activar() -> int:
+def activar(argumentos=()) -> int:
     return _en_agentes(True)
 
 
-def desactivar() -> int:
+def desactivar(argumentos=()) -> int:
     return _en_agentes(False)
 
 
-def ayuda() -> int:
-    print(f"{NOMBRE}: el comando de LectorLocal.\n\n"
-          f"  {NOMBRE}               el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
-          f"  {NOMBRE} activar       lo pone en Claude Code y en Codex (en los que tengas)\n"
-          f"  {NOMBRE} desactivar    lo quita de ellos, sin borrar nada: tus ajustes y el modelo se quedan\n"
-          f"  {NOMBRE} ayuda         esto\n\n"
-          "Lo que actives o desactives se nota en la proxima conversacion de tu agente.")
+# Lo medido con pruebas\comparar_modelos.py (29 y 30-11-2026), para elegir con conocimiento
+NOTAS = {
+    "qwen2.5-coder:32b": "sin medir; mucho mas lento",
+    "qwen2.5-coder:14b": "sin medir; mas lento",
+    "qwen2.5-coder:7b": "responde bien (medido)",
+    "qwen2.5-coder:3b": "rapido, pero sus respuestas no sirven (medido)",
+    "qwen2.5-coder:1.5b": "rapido, pero sus respuestas no sirven (medido)",
+}
+NOMBRE_DE_MODELO = re.compile(r"^[\w.\-/:]+$")  # como los de Ollama: qwen2.5-coder:7b, hf.co/x/y:q4
+
+
+def _instalados() -> set:
+    try:
+        return analizar_grafica.modelos_instalados()
+    except Exception:
+        return set()
+
+
+def _donde_cabe(seccion: dict, pesos: float, kb: int) -> str:
+    grafica = seccion.get("grafica") if isinstance(seccion.get("grafica"), dict) else {}
+    try:
+        total = float(grafica.get("vram_gb") or 0)
+    except (TypeError, ValueError):
+        total = 0.0
+    if total < analizar_grafica.MINIMO_GB - 0.25:
+        return "sin grafica que llegue: muy lento"
+    if analizar_grafica.uso_gb(pesos, kb) <= total - analizar_grafica.RESERVA_MIN_GB:
+        return "cabe en tu grafica"
+    return "no cabe entero en tu grafica: mas lento"
+
+
+def _ver_modelos(seccion: dict) -> int:
+    recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
+    elegido = seccion.get("modelo")
+    auto = elegido in (None, "", "auto")
+    instalados = _instalados()
+    print(f"Modelo de IA ahora: {recomendado.get('modelo', '?') if auto else elegido}"
+          + (" (auto: el recomendado para tu grafica)" if auto else " (elegido a mano)") + "\n\nPuedes elegir:")
+    filas = [("auto", f"el recomendado para tu grafica (ahora, {recomendado.get('modelo', '?')})"),
+             (analizar_grafica.SIN_IA, "sin IA: solo el mapa y la busqueda, que van al instante")]
+    for nombre, pesos, kb in analizar_grafica.MODELOS:
+        filas.append((nombre, f"{_gb(pesos):>4} GB  {'descargado' if nombre in instalados else 'sin bajar':<10}  "
+                              f"{NOTAS.get(nombre, '')}; {_donde_cabe(seccion, pesos, kb)}"))
+    marcado = "auto" if auto else str(elegido)
+    for nombre, texto in filas:
+        print(f"  {'>' if nombre == marcado else ' '} {nombre:<19} {texto}")
+    print(f"\nTambien vale el nombre de cualquier otro modelo de Ollama.\nPara cambiarlo: {NOMBRE} modelo <nombre> "
+          "(se nota en la proxima conversacion de tu agente).")
     return 0
 
 
-ORDENES = {"estado": estado, "activar": activar, "desactivar": desactivar, "ayuda": ayuda}
+def _poner_modelo(ruta: str, nuevo: str) -> int:
+    nuevo = nuevo.strip().strip("\"'")
+    if nuevo.lower() in ("auto", analizar_grafica.SIN_IA):
+        nuevo = nuevo.lower()
+    elif not NOMBRE_DE_MODELO.match(nuevo):
+        print(f"'{nuevo}' no parece el nombre de un modelo de Ollama (por ejemplo: qwen2.5-coder:7b).")
+        return 2
+    seccion = analizar_grafica.elegir(ruta, modelo=nuevo)
+    recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
+    usado = str(recomendado.get("modelo", "")) if nuevo == "auto" else nuevo
+    print(f"Guardado en {ruta}: modelo: {nuevo}" + (f" (ahora, {usado})" if nuevo == "auto" else "") + ".")
+    if usado == analizar_grafica.SIN_IA:
+        print("LectorLocal ira sin IA: tu agente solo vera el mapa y la busqueda.")
+    elif usado:
+        completo = ollama_local.nombre_completo(usado)
+        if "no sirven" in NOTAS.get(completo, ""):
+            print(f"Ojo: {NOTAS[completo]}. El recomendado es {analizar_grafica.MODELO_IA}.")
+        if completo not in _instalados():
+            base = analizar_grafica.OLLAMA
+            if not (ollama_local.ejecutable() or ollama_local.abierto(base)):
+                print("Para la IA hace falta Ollama, y no esta instalado: vuelve a ejecutar el instalador.")
+            elif instalar.preguntar(f"{completo} no esta descargado. Lo descargo ahora?", True, sin_consola=False):
+                if ollama_local.abrir(base):
+                    instalar.descargar_modelo(base, completo)
+                else:
+                    print("Ollama no ha arrancado: lo descargara LectorLocal solo la primera vez que lo use.")
+            else:
+                print("Lo descargara LectorLocal solo la primera vez que lo use (mientras, avisa con ESPERA).")
+    print("Abre una conversacion nueva en tu agente para que lo use.")
+    return 0
+
+
+def modelo(argumentos=()) -> int:
+    """Sin nada: los modelos que puedes elegir. Con un nombre (auto, ninguno o un modelo de Ollama): lo pone."""
+    ruta = analizar_grafica.ruta_config()
+    if argumentos:
+        return _poner_modelo(ruta, " ".join(argumentos))
+    seccion = analizar_grafica.leer_seccion(ruta)
+    if not isinstance(seccion.get("recomendado"), dict):
+        seccion = analizar_grafica.elegir(ruta)  # sin analisis aun: lo hace
+    return _ver_modelos(seccion)
+
+
+def ayuda(argumentos=()) -> int:
+    print(f"{NOMBRE}: el comando de LectorLocal.\n\n"
+          f"  {NOMBRE}                   el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
+          f"  {NOMBRE} modelo            los modelos de IA que puedes elegir, con lo medido de cada uno\n"
+          f"  {NOMBRE} modelo <nombre>   usa ese: auto (el recomendado), ninguno (sin IA) o un modelo de Ollama\n"
+          f"  {NOMBRE} activar           lo pone en Claude Code y en Codex (en los que tengas)\n"
+          f"  {NOMBRE} desactivar        lo quita de ellos, sin borrar nada: tus ajustes y el modelo se quedan\n"
+          f"  {NOMBRE} ayuda             esto\n\n"
+          "Lo que cambies se nota en la proxima conversacion de tu agente.")
+    return 0
+
+
+ORDENES = {"estado": estado, "modelo": modelo, "activar": activar, "desactivar": desactivar, "ayuda": ayuda}
 
 
 def main(argumentos: list) -> int:
@@ -165,7 +263,7 @@ def main(argumentos: list) -> int:
         print(f"No conozco la orden '{argumentos[0]}'.\n")
         ayuda()
         return 2
-    return ORDENES[orden]()
+    return ORDENES[orden](argumentos[1:])
 
 
 if __name__ == "__main__":
