@@ -53,7 +53,31 @@ except ImportError:
         sys.exit(f"LectorLocal: {problema}. Ejecuta instalar.bat (o python instalar.py) en la carpeta "
                  "de LectorLocal: lo deja bien.")
 
-mcp = MCPServer("LectorLocal")
+def _comando(carpeta: str = os.path.dirname(os.path.abspath(__file__))) -> str:
+    """Como ejecutar el comando lectorlocal de esta copia, con su ruta entera: la terminal del agente
+    hereda el PATH de cuando se abrio, y si LectorLocal se instalo despues, no lo encontraria por su nombre.
+    El instalador lo deja en bin\\<nombre>.cmd; sin el (una copia de desarrollo), con su Python."""
+    carpeta_bin = os.path.join(carpeta, "bin")
+    try:
+        comandos = sorted(f for f in os.listdir(carpeta_bin) if f.lower().endswith(".cmd"))
+    except OSError:
+        comandos = []
+    if comandos:
+        return f'"{os.path.join(carpeta_bin, comandos[0])}"'
+    return f'"{os.path.join(carpeta, ".venv", "Scripts", "python.exe")}" "{os.path.join(carpeta, "lectorlocal.py")}"'
+
+
+def _instrucciones() -> str:
+    """Lo que el agente lee de LectorLocal al conectarse (Claude Code y Codex lo meten en su contexto): como
+    usarlo y como cambiar sus ajustes si el usuario se lo pide. Corto: va en todas las conversaciones."""
+    return ("LectorLocal lee archivos grandes por ti sin gastar tokens: empieza por mapa_archivo (el indice) y "
+            "buscar_en_archivo (exacto); no usan IA y van al instante. Si el usuario te pide cambiar sus ajustes, "
+            f"ejecuta en la terminal {_comando()} seguido de: nada (el estado), modelo auto|ninguno|<modelo de "
+            "Ollama>, desactivar, activar, o desinstalar si (solo si pide desinstalarlo). El modelo cambia desde la "
+            "siguiente llamada; lo demas, desde la siguiente conversacion.")
+
+
+mcp = MCPServer("LectorLocal", instructions=_instrucciones())
 
 
 def _entero(valor, defecto: int) -> int:

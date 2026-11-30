@@ -87,7 +87,7 @@ El instalador deja el comando `lectorlocal` en tu PC. Escríbelo en una ventana 
 | `lectorlocal activar` | Volver a ponerlo |
 | `lectorlocal desinstalar` | Quitarlo de tu PC (mira [Desinstalar](#desinstalar)) |
 
-Lo que cambies se nota en la siguiente conversación de tu agente. En Claude Code, además, `/mcp` lo activa y desactiva desde su panel.
+Lo que cambies se nota en la siguiente conversación de tu agente. También se lo puedes pedir a tu agente («¿qué modelo usa LectorLocal?», «desactiva LectorLocal»): LectorLocal le explica el comando al conectarse, y lo ejecuta él. En Claude Code, además, `/mcp` lo activa y desactiva desde su panel.
 
 ## Cambiar el modelo (opcional)
 

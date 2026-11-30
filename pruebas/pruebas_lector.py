@@ -1256,6 +1256,23 @@ espera("lectorlocal modelo auto: vuelve al recomendado y dice cual es",
 g.modelos_instalados, lectorlocal.ollama_local, instalar.descargar_modelo = guardados
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
+print("\n== Lo que lee el agente al conectarse: como usar LectorLocal y su comando")
+con_bin = tempfile.mkdtemp()
+os.makedirs(os.path.join(con_bin, "bin"))
+open(os.path.join(con_bin, "bin", "lectorlocal.cmd"), "w").close()
+sin_bin = tempfile.mkdtemp()
+espera("el comando va con su ruta entera (la terminal del agente puede no tenerlo aun en el PATH)",
+       s._comando(con_bin) == f'"{os.path.join(con_bin, "bin", "lectorlocal.cmd")}"', s._comando(con_bin))
+espera("sin bin (una copia de desarrollo), con su Python y lectorlocal.py",
+       s._comando(sin_bin) == f'"{os.path.join(sin_bin, ".venv", "Scripts", "python.exe")}" '
+                              f'"{os.path.join(sin_bin, "lectorlocal.py")}"', s._comando(sin_bin))
+texto = s._instrucciones()
+espera("las instrucciones dicen por donde empezar, como cambiar los ajustes y que desinstalar solo si se pide",
+       "mapa_archivo" in texto and "buscar_en_archivo" in texto and "modelo auto|ninguno" in texto
+       and "desactivar" in texto and "desinstalar si (solo si pide desinstalarlo)" in texto, texto)
+espera("y son cortas: van en todas las conversaciones (menos de 600 caracteres, unos 150 tokens)", len(texto) < 600,
+       len(texto))
+
 print("\n== lectorlocal desinstalar (todo lo que borra, simulado)")
 otra_copia = tempfile.mkdtemp()  # otra copia de LectorLocal que sigue existiendo (como la de desarrollo)
 open(os.path.join(otra_copia, "servidor_mcp.py"), "w").close()

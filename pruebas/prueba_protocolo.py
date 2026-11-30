@@ -34,7 +34,9 @@ def pedir(metodo, params=None, notificacion=False):
             return r
 
 
-pedir("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "prueba", "version": "1"}})
+inicio = pedir("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                             "clientInfo": {"name": "prueba", "version": "1"}})
+print("instrucciones para el agente:", inicio["result"].get("instructions"), "\n")
 pedir("notifications/initialized", notificacion=True)
 print("herramientas:", [h["name"] for h in pedir("tools/list")["result"]["tools"]])
 texto = pedir("tools/call", {"name": "mapa_archivo", "arguments": {"ruta": NOTAS}})["result"]["content"][0]["text"]
