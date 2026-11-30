@@ -274,22 +274,28 @@ def claude_code(titulo: bool = True):
     return True
 
 
-def quitar_de_claude_code():
+def quitar_de_claude_code(solo_esta: bool = False):
     """Quita LectorLocal de Claude Code (lectorlocal desactivar y desinstalar). True si queda quitado (o no
-    estaba), False si no se ha podido y None si no tienes Claude Code."""
+    estaba), False si no se ha podido y None si no tienes Claude Code. Con solo_esta (desinstalar), si el
+    registrado es otra copia de LectorLocal que sigue existiendo, no lo toca."""
     claude = _claude()
     if not claude:
         print("  No tienes Claude Code (o no encuentro el comando claude).")
         return None
-    if _mcp_claude(claude, "get", NOMBRE).returncode != 0:
+    actual = _mcp_claude(claude, "get", NOMBRE)
+    if actual.returncode != 0:
         print("  No estaba activo.")
+        return True
+    otra = _otra_instalacion(_campo(actual.stdout, "Args")) if solo_esta else None
+    if otra:
+        print(f"  El registrado es el de otra copia de LectorLocal ({otra}): no lo toco.")
         return True
     r = _mcp_claude(claude, "remove", NOMBRE, "--scope", "user")
     if r.returncode != 0:
         print(f"  No se ha podido quitar: {(r.stderr or r.stdout).strip()[:300]}\n"
               f"  Prueba a mano:\n    claude mcp remove {NOMBRE} --scope user")
         return False
-    print("  Quitado: tus agentes ya no lo ven (tus ajustes y el modelo se quedan).")
+    print("  Quitado." if solo_esta else "  Quitado: tus agentes ya no lo ven (tus ajustes y el modelo se quedan).")
     _inventario_agentic_os()
     return True
 
@@ -316,6 +322,19 @@ def config_codex(texto: str, activo: bool = True) -> str:
     """El config.toml de Codex con LectorLocal registrado (activo o con enabled = false). Quita el bloque de
     una instalacion anterior y cualquier tabla [mcp_servers.lectorlocal] puesta a mano (dos tablas con el
     mismo nombre rompen el archivo) y pone el bloque al final. Lo demas queda tal cual, con sus saltos de linea."""
+    lineas, salto = _sin_lectorlocal(texto)
+    return salto.join(lineas + ([""] if lineas else []) + bloque_codex(activo)) + salto
+
+
+def config_codex_sin(texto: str) -> str:
+    """El config.toml de Codex sin LectorLocal (desinstalar): lo demas queda tal cual."""
+    lineas, salto = _sin_lectorlocal(texto)
+    return salto.join(lineas) + (salto if lineas else "")
+
+
+def _sin_lectorlocal(texto: str):
+    """Las lineas del config.toml sin el bloque de LectorLocal ni tablas [mcp_servers.lectorlocal] puestas a
+    mano, sin lineas en blanco al final; y el salto de linea que usa el archivo."""
     salto = "\r\n" if "\r\n" in texto else "\n"
     tabla = re.compile(rf"^\s*\[\s*mcp_servers\s*\.\s*[\"']?{NOMBRE}[\"']?\s*[.\]]")
     lineas, en_bloque, en_tabla = [], False, False
@@ -331,7 +350,7 @@ def config_codex(texto: str, activo: bool = True) -> str:
             lineas.append(linea)
     while lineas and not lineas[-1].strip():
         lineas.pop()
-    return salto.join(lineas + ([""] if lineas else []) + bloque_codex(activo)) + salto
+    return lineas, salto
 
 
 def _error_toml(texto: str):
@@ -425,7 +444,8 @@ def escribir_comando(carpeta: str = AQUI) -> str:
                 f"rem LectorLocal: lo escribe su instalador. Escribe '{NOMBRE} ayuda' para ver lo que hace.\n"
                 "setlocal\n"
                 f"set LECTORLOCAL_NOMBRE={NOMBRE}\n"
-                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %*\n')
+                "rem '& exit /b' en la misma linea: tras desinstalar, este archivo ya no existe y cmd no lo relee.\n"
+                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %* & exit /b\n')
     return carpeta_bin
 
 
@@ -513,6 +533,106 @@ def comando() -> bool:
         return False
     print(f"  Listo: en una ventana nueva de cmd o PowerShell, escribe {NOMBRE} (en la terminal de VS Code, "
           "cierra y vuelve a abrir VS Code antes).")
+    return True
+
+
+# ---------------------------------------------------------------- desinstalar (lectorlocal desinstalar)
+
+def quitar_comando():
+    """Quita la carpeta bin de esta copia del PATH de tu usuario. True si queda quitada (o no estaba)."""
+    if os.name != "nt":
+        return None
+    carpeta_bin = os.path.join(AQUI, "bin")
+    try:
+        path, tipo = _leer_path_usuario()
+        nuevo = path_sin(path, carpeta_bin)
+        if nuevo == path:
+            print("  No estaba en tu PATH.")
+            return True
+        _guardar_path_usuario(nuevo, tipo)
+    except OSError as e:
+        print(f"  No he podido quitarlo de tu PATH ({e}): quita {carpeta_bin} a mano (Variables de entorno).")
+        return False
+    print(f"  Quitado de tu PATH: '{NOMBRE}' ya no existe en las ventanas que abras.")
+    return True
+
+
+def quitar_de_codex():
+    """Quita LectorLocal del config.toml de Codex (desinstalar). True si queda quitado (o no estaba), False si
+    no se ha podido y None si no tienes Codex. Si el registrado es otra copia que sigue existiendo, no lo toca."""
+    carpeta = _carpeta_codex()
+    if not (shutil.which("codex") or os.path.isdir(carpeta)):
+        print("  No tienes Codex (o no lo encuentro).")
+        return None
+    ruta = os.path.join(carpeta, "config.toml")
+    try:
+        with open(ruta, encoding="utf-8-sig", newline="") as f:
+            antes = f.read()
+    except FileNotFoundError:
+        antes = ""
+    nuevo = config_codex_sin(antes)
+    if nuevo == antes or not antes.strip():
+        print("  No estaba.")
+        return True
+    otra = _otra_instalacion(_servidor_en_codex(antes))
+    if otra:
+        print(f"  El registrado es el de otra copia de LectorLocal ({otra}): no lo toco.")
+        return True
+    error = _error_toml(nuevo)
+    if error:
+        print(f"  No he podido quitarlo sin estropear {ruta} ({error}): borra a mano el bloque que empieza por\n"
+              f"    {INICIO_CODEX}")
+        return False
+    temporal = ruta + ".tmp"
+    with open(temporal, "w", encoding="utf-8", newline="") as f:
+        f.write(nuevo)
+    os.replace(temporal, ruta)
+    print(f"  Quitado de {ruta}.")
+    return True
+
+
+def otras_copias() -> list:
+    """Las carpetas de otras copias de LectorLocal que siguen registradas en Claude Code o en Codex, con
+    cualquier nombre (la de desarrollo, una de prueba...): comparten el modelo de IA de Ollama."""
+    rutas = []
+    claude = _claude()
+    if claude:
+        rutas += re.findall(r"([A-Za-z]:[\\/][^\s\"']*servidor_mcp\.py)", _mcp_claude(claude, "list").stdout or "")
+    try:
+        import tomllib
+        with open(os.path.join(_carpeta_codex(), "config.toml"), encoding="utf-8-sig") as f:
+            for tabla in tomllib.loads(f.read()).get("mcp_servers", {}).values():
+                rutas += [str(a) for a in tabla.get("args") or [] if str(a).endswith("servidor_mcp.py")]
+    except Exception:  # sin Codex, sin tomllib o con un config.toml roto: lo de Claude Code basta
+        pass
+    carpetas = []
+    for ruta in rutas:
+        carpeta = os.path.dirname(os.path.abspath(ruta))
+        if (os.path.isfile(ruta) and os.path.normcase(carpeta) != os.path.normcase(AQUI)
+                and carpeta not in carpetas):
+            carpetas.append(carpeta)
+    return carpetas
+
+
+def desinstalar_ollama() -> bool:
+    """Desinstala Ollama con su propio desinstalador, sin ventanas. Antes lo cierra (si no, no se borra)."""
+    exe = ollama_local.ejecutable()
+    desinstalador = os.path.join(os.path.dirname(exe), "unins000.exe") if exe else ""
+    if not os.path.isfile(desinstalador):
+        print("  No encuentro su desinstalador: quitalo desde Configuracion > Aplicaciones.")
+        return False
+    for proceso in ("ollama app.exe", "ollama.exe"):
+        subprocess.run(["taskkill", "/F", "/IM", proceso], capture_output=True)
+    try:
+        subprocess.run([desinstalador, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=600)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"  No se ha podido desinstalar ({e}): quitalo desde Configuracion > Aplicaciones.")
+        return False
+    if ollama_local.ejecutable():
+        print("  No ha acabado bien: quitalo desde Configuracion > Aplicaciones.")
+        return False
+    print("  Ollama desinstalado. Si tenia otros modelos, siguen en %USERPROFILE%\\.ollama: borra esa carpeta "
+          "si quieres el espacio.")
     return True
 
 

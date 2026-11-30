@@ -22,6 +22,7 @@ El instalador te explica lo que va a hacer y te pregunta antes de empezar. Despu
 - si es compatible y no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
 - descarga el modelo de IA;
 - lo activa en Claude Code y en Codex (en los que tengas), para todos tus proyectos;
+- te deja el comando [`lectorlocal`](#el-comando-lectorlocal), para ver el estado, cambiar el modelo o desinstalarlo;
 - y comprueba que funciona.
 
 Si prefieres ver antes lo que hace, abre [`instalar.ps1`](instalar.ps1): es corto.
@@ -73,21 +74,45 @@ La IA lee unos 13 KB cada pocos segundos, así que con archivos enormes calcula 
 - **AVISO: solo el …% de la IA cabía en la gráfica:** había un juego u otro programa usando la gráfica, y parte de la IA ha ido al procesador, más lenta. LectorLocal la saca de la gráfica al acabar, así que la siguiente vez se vuelve a cargar entera si ya hay sitio.
 - **AVISO: no he empezado:** el archivo es tan grande que la IA tardaría más de 10 minutos. El mensaje dice cuánto tardaría y qué usar en su lugar.
 
+## El comando `lectorlocal`
+
+El instalador deja el comando `lectorlocal` en tu PC. Escríbelo en una ventana nueva de cmd o PowerShell (en la terminal de VS Code, reinicia antes VS Code):
+
+| Escribe | Para |
+| --- | --- |
+| `lectorlocal` | Ver el estado: tu gráfica, el modelo de IA, si Ollama está abierto y en qué agentes está activo |
+| `lectorlocal modelo` | Ver los modelos que puedes elegir, con lo que ocupan y lo medido de cada uno |
+| `lectorlocal modelo <nombre>` | Cambiar el modelo (mira [Cambiar el modelo](#cambiar-el-modelo-opcional)) |
+| `lectorlocal desactivar` | Quitarlo de Claude Code y de Codex sin borrar nada |
+| `lectorlocal activar` | Volver a ponerlo |
+| `lectorlocal desinstalar` | Quitarlo de tu PC (mira [Desinstalar](#desinstalar)) |
+
+Lo que cambies se nota en la siguiente conversación de tu agente. En Claude Code, además, `/mcp` lo activa y desactiva desde su panel.
+
 ## Cambiar el modelo (opcional)
 
-Los ajustes están en `lector.yaml`, en la carpeta de LectorLocal. Se crean solos al instalar y se vuelven a calcular si cambias de gráfica. En `modelo:` puedes poner:
+Con `lectorlocal modelo <nombre>`, donde `<nombre>` puede ser:
 
 - `auto`: lo recomendado para tu gráfica (`qwen2.5-coder:7b`, o sin IA si tu gráfica no llega al mínimo).
 - `ninguno`: sin IA, aunque tu gráfica dé para ella.
-- El nombre de un modelo de Ollama, por ejemplo `"qwen2.5-coder:7b"` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 10 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
+- El nombre de un modelo de Ollama, por ejemplo `qwen2.5-coder:7b` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 10 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
 
-Después de cambiarlo, abre una conversación nueva en tu agente.
+Si el modelo no está descargado, te pregunta si lo descarga. El ajuste se guarda en `lector.yaml`, en la carpeta de LectorLocal; también lo puedes cambiar ahí a mano.
 
 ## Desinstalar
 
+Escribe `lectorlocal desinstalar`. Te explica lo que va a hacer y pregunta antes de empezar:
+
+- lo quita de Claude Code, de Codex y del comando `lectorlocal`;
+- te pregunta si borra el modelo de IA, que libera 4,7 GB (si otra copia de LectorLocal lo usa, no lo borra);
+- te pregunta si desinstala Ollama (por defecto no, por si lo usan otros programas);
+- y borra la carpeta de LectorLocal. Si tienes abierta una conversación de tu agente que lo está usando, te pide que la cierres antes.
+
+Si el comando no funciona, a mano:
+
 1. En Claude Code: `claude mcp remove lectorlocal --scope user`
 2. En Codex: borra el bloque que empieza por `# >>> LectorLocal (lectorlocal)` en `%USERPROFILE%\.codex\config.toml`.
-3. Borra la carpeta `%LOCALAPPDATA%\LectorLocal`.
+3. Borra la carpeta `%LOCALAPPDATA%\LectorLocal`, y quita `%LOCALAPPDATA%\LectorLocal\bin` de tu PATH (en Windows: «Editar las variables de entorno de esta cuenta»).
 4. Si quieres liberar el espacio del modelo de IA (4,7 GB): `ollama rm qwen2.5-coder:7b`.
 5. Si ya no quieres Ollama, desinstálalo desde Configuración > Aplicaciones, como cualquier programa.
 

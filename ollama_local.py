@@ -55,6 +55,20 @@ def liberar(base: str, modelo: str) -> None:
         pass
 
 
+def borrar(base: str, modelo: str) -> bool:
+    """Borra un modelo descargado (como 'ollama rm'). True si ya no esta."""
+    peticion = urllib.request.Request(
+        base + "/api/delete", data=json.dumps({"model": modelo, "name": modelo}).encode("utf-8"),
+        method="DELETE", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(peticion, timeout=60):
+            return True
+    except urllib.error.HTTPError as e:
+        return e.code == 404  # no estaba
+    except Exception:
+        return False
+
+
 def ejecutable():
     """Donde esta Ollama instalado, o None."""
     candidatos = [shutil.which("ollama")]

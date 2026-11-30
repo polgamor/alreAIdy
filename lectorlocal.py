@@ -5,11 +5,13 @@ cualquier ventana nueva de cmd o PowerShell.
     lectorlocal modelo     los modelos que puedes elegir; con un nombre (auto, ninguno...), lo pone
     lectorlocal activar    lo pone en Claude Code y en Codex (en los que tengas)
     lectorlocal desactivar lo quita de ellos, sin borrar nada
+    lectorlocal desinstalar  lo quita de este PC (pregunta antes)
     lectorlocal ayuda      lo que puede hacer
 
 Tambien se puede lanzar a mano desde la carpeta de LectorLocal:  .venv\\Scripts\\python.exe lectorlocal.py
 Solo usa la biblioteca estandar de Python (y los modulos de LectorLocal).
 """
+import json
 import os
 import re
 import shutil
@@ -240,6 +242,130 @@ def modelo(argumentos=()) -> int:
     return _ver_modelos(seccion)
 
 
+def _decidir(texto: str, defecto: bool, sin_preguntar: bool) -> bool:
+    """Pregunta si o no; con 'si' (o sin nadie delante) vale lo de por defecto, y lo dice."""
+    if sin_preguntar:
+        print(f"  {texto} -> {'si' if defecto else 'no'} (lo de por defecto)")
+        return defecto
+    return instalar.preguntar(texto, defecto)
+
+
+def _modelo_en_uso() -> str:
+    seccion = analizar_grafica.leer_seccion(analizar_grafica.ruta_config())
+    elegido = seccion.get("modelo")
+    recomendado = seccion.get("recomendado") if isinstance(seccion.get("recomendado"), dict) else {}
+    modelo = str(recomendado.get("modelo", "") if elegido in (None, "", "auto") else elegido)
+    return "" if modelo in ("", analizar_grafica.SIN_IA) else ollama_local.nombre_completo(modelo)
+
+
+def _borrar_modelo(modelo: str, otras: list, sin_preguntar: bool) -> None:
+    base = analizar_grafica.OLLAMA
+    if not modelo:
+        print("  Esta copia no usaba ninguno.")
+    elif otras:
+        print(f"  Otra copia de LectorLocal ({otras[0]}) lo sigue usando: no lo borro.")
+    elif modelo not in _instalados():
+        print(f"  {modelo} no estaba descargado.")
+    elif _decidir(f"Borro {modelo} para liberar su espacio en disco?", True, sin_preguntar):
+        if ollama_local.abrir(base) and ollama_local.borrar(base, modelo):
+            print(f"  {modelo} borrado.")
+        else:
+            print(f"  No he podido borrarlo: hazlo con 'ollama rm {modelo}'.")
+    else:
+        print(f"  Lo dejo. Para borrarlo despues: ollama rm {modelo}")
+
+
+def _procesos_en(carpeta: str) -> list:
+    """Los programas que se estan ejecutando desde la carpeta (menos este): los servidores de LectorLocal
+    de las conversaciones abiertas de Claude Code o Codex. Mientras sigan, la carpeta no se puede borrar."""
+    orden = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | "
+             "Select-Object ProcessId, Name, ExecutablePath | ConvertTo-Json -Compress")
+    try:
+        salida = subprocess.run(["powershell", "-NoProfile", "-Command", orden], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=60).stdout
+        procesos = json.loads(salida) if salida.strip() else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    dentro = os.path.normcase(os.path.abspath(carpeta)) + os.sep
+    # este proceso y su padre: el python.exe de .venv es un lanzador que abre el Python de verdad y espera
+    return [p.get("Name", "?") for p in ([procesos] if isinstance(procesos, dict) else procesos)
+            if p.get("ProcessId") not in (os.getpid(), os.getppid())
+            and os.path.normcase(str(p.get("ExecutablePath") or "")).startswith(dentro)]
+
+
+def _programar_borrado(carpeta: str) -> None:
+    """Borra la carpeta unos segundos despues de acabar este comando: ahora no se puede, porque este mismo
+    Python esta dentro de ella."""
+    # Lo borra pythonw.exe (el Python que nunca abre ventana) de la instalacion de Python, fuera de esta
+    # carpeta. Antes era 'cmd /c ping ... & rmdir': con DETACHED_PROCESS abria una ventana visible para el
+    # ping (el 30-11, en medio de la pantalla de Pol), y las comillas de la ruta llegaban mal a cmd.
+    python = os.path.join(sys.base_prefix, "pythonw.exe")
+    if not os.path.isfile(python):
+        python = os.path.join(sys.base_prefix, "python.exe")
+    codigo = ("import shutil, sys, time\n"
+              "time.sleep(3)\n"  # a que acaben este comando y su ventana
+              "for _ in range(5):\n"
+              "    shutil.rmtree(sys.argv[1], ignore_errors=True)\n"
+              "    if not __import__('os').path.exists(sys.argv[1]): break\n"
+              "    time.sleep(1)\n")
+    subprocess.Popen([python, "-I", "-c", codigo, carpeta], cwd=os.environ.get("TEMP") or os.path.expanduser("~"),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                     creationflags=0x00000200 | 0x08000000)  # grupo propio y sin ventana
+
+
+def _borrar_carpeta() -> bool:
+    if os.path.exists(os.path.join(AQUI, ".git")):
+        print("  Es una copia de desarrollo (tiene .git): no la borro.")
+        return True
+    procesos = _procesos_en(AQUI)
+    if procesos:
+        print(f"  No la puedo borrar aun: la estan usando {len(procesos)} programa(s) ({', '.join(sorted(set(procesos)))}),"
+              " seguramente conversaciones abiertas de Claude Code o Codex. Cierralas y borra a mano la carpeta\n"
+              f"    {AQUI}")
+        return False
+    _programar_borrado(AQUI)
+    print("  Se borra en unos segundos, cuando acabe este comando.")
+    return True
+
+
+def desinstalar(argumentos=()) -> int:
+    """Quita LectorLocal de este PC. Con 'si', sin preguntar (con lo de por defecto)."""
+    sin_preguntar = (any(a.lower().lstrip("-/") == "si" for a in argumentos)
+                     or os.environ.get("LECTORLOCAL_SI") == "1")
+    desarrollo = os.path.exists(os.path.join(AQUI, ".git"))
+    print(f"Desinstalar LectorLocal ({NOMBRE}) de {AQUI}:\n"
+          "  - lo quita de Claude Code, de Codex y del PATH (lo que sea de esta copia)\n"
+          + ("  - no borra la carpeta: es una copia de desarrollo (tiene .git)\n" if desarrollo else
+             "  - borra esta carpeta\n")
+          + "  - y te pregunta si borra el modelo de IA (por defecto, si) y si desinstala Ollama (por defecto, no)\n")
+    if not sin_preguntar and not instalar.preguntar("Sigo?", False):
+        print("No he tocado nada.")
+        return 0
+    modelo, otras = _modelo_en_uso(), instalar.otras_copias()
+    print("\nClaude Code:")
+    resultados = [instalar.quitar_de_claude_code(solo_esta=True)]
+    print("Codex:")
+    resultados.append(instalar.quitar_de_codex())
+    print(f"El comando {NOMBRE}:")
+    resultados.append(instalar.quitar_comando())
+    print("El modelo de IA:")
+    _borrar_modelo(modelo, otras, sin_preguntar)
+    print("Ollama:")
+    if not ollama_local.ejecutable():
+        print("  No esta instalado.")
+    elif _decidir("Desinstalo tambien Ollama? (si otros programas lo usan, di que no)", False, sin_preguntar):
+        resultados.append(instalar.desinstalar_ollama())
+    else:
+        print("  Lo dejo instalado.")
+    print("La carpeta de LectorLocal:")
+    resultados.append(_borrar_carpeta())
+    if False in resultados:
+        print("\nHa quedado algo por hacer: mira los mensajes de arriba.")
+        return 1
+    print("\nLectorLocal desinstalado. Si tenias abierta una conversacion de tu agente, la proxima ya no lo vera.")
+    return 0
+
+
 def ayuda(argumentos=()) -> int:
     print(f"{NOMBRE}: el comando de LectorLocal.\n\n"
           f"  {NOMBRE}                   el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
@@ -247,12 +373,14 @@ def ayuda(argumentos=()) -> int:
           f"  {NOMBRE} modelo <nombre>   usa ese: auto (el recomendado), ninguno (sin IA) o un modelo de Ollama\n"
           f"  {NOMBRE} activar           lo pone en Claude Code y en Codex (en los que tengas)\n"
           f"  {NOMBRE} desactivar        lo quita de ellos, sin borrar nada: tus ajustes y el modelo se quedan\n"
+          f"  {NOMBRE} desinstalar       lo quita de este PC (pregunta antes, y por el modelo y por Ollama)\n"
           f"  {NOMBRE} ayuda             esto\n\n"
           "Lo que cambies se nota en la proxima conversacion de tu agente.")
     return 0
 
 
-ORDENES = {"estado": estado, "modelo": modelo, "activar": activar, "desactivar": desactivar, "ayuda": ayuda}
+ORDENES = {"estado": estado, "modelo": modelo, "activar": activar, "desactivar": desactivar,
+           "desinstalar": desinstalar, "ayuda": ayuda}
 
 
 def main(argumentos: list) -> int:

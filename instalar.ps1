@@ -66,6 +66,7 @@ function Install-LectorLocal {
     Write-Host '  2. Instala Python, si no lo tienes (te pregunto antes)'
     Write-Host '  3. Mira tu grafica, instala Ollama si no lo tienes (te pregunto antes) y descarga su modelo de IA'
     Write-Host '  4. Lo registra en Claude Code y en Codex (en los que tengas) y lo prueba'
+    Write-Host "  5. Te deja el comando $Nombre, para ver el estado, cambiar el modelo o desinstalarlo"
     Write-Host ''
     if (-not (Confirm-LectorLocal 'Seguimos?' $true)) { Write-Host 'Cancelado: no se ha tocado nada.'; return }
     if (Test-Path -LiteralPath (Join-Path $Carpeta '.git')) {

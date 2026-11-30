@@ -1036,7 +1036,7 @@ with open(os.path.join(carpeta_bin, "lectorlocal.cmd"), "rb") as f:
     cmd = f.read()
 espera("bin\\lectorlocal.cmd lanza lectorlocal.py con el Python de LectorLocal (y saltos de linea de Windows)",
        b"set LECTORLOCAL_NOMBRE=lectorlocal\r\n" in cmd
-       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %*\r\n' in cmd, cmd)
+       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %* & exit /b\r\n' in cmd, cmd)
 espera("PATH: la carpeta bin va al final, una sola vez, y lo demas (con sus %VARIABLES%) queda igual",
        instalar.path_con(r"C:\Windows;%USERPROFILE%\bin", carpeta_bin) == rf"C:\Windows;%USERPROFILE%\bin;{carpeta_bin}"
        and instalar.path_con(rf"C:\Windows;{carpeta_bin.upper()}", carpeta_bin) == rf"C:\Windows;{carpeta_bin.upper()}")
@@ -1254,6 +1254,156 @@ codigo, texto = lectorlocal_dice("modelo", "AUTO")
 espera("lectorlocal modelo auto: vuelve al recomendado y dice cual es",
        g.leer_seccion(config)["modelo"] == "auto" and "(ahora, qwen2.5-coder:7b)" in texto, texto)
 g.modelos_instalados, lectorlocal.ollama_local, instalar.descargar_modelo = guardados
+con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
+
+print("\n== lectorlocal desinstalar (todo lo que borra, simulado)")
+otra_copia = tempfile.mkdtemp()  # otra copia de LectorLocal que sigue existiendo (como la de desarrollo)
+open(os.path.join(otra_copia, "servidor_mcp.py"), "w").close()
+servidor_otra = os.path.join(otra_copia, "servidor_mcp.py")
+casa = tempfile.mkdtemp()
+toml = os.path.join(casa, "config.toml")
+codex_antes = os.environ.get("CODEX_HOME")
+os.environ["CODEX_HOME"] = casa
+mio = '[mcp_servers.otro]\ncommand = "otro.exe"\n'
+espera("config.toml sin LectorLocal: quita su bloque y las tablas puestas a mano; lo demas, tal cual",
+       instalar.config_codex_sin(instalar.config_codex(mio) + "[mcp_servers.lectorlocal.env]\nX = '1'\n") == mio)
+with open(toml, "w", encoding="utf-8") as f:
+    f.write(instalar.config_codex(mio))
+with contextlib.redirect_stdout(io.StringIO()):
+    r = instalar.quitar_de_codex()
+espera("quitar de Codex: el config.toml queda como antes de instalar", r is True and open(toml, encoding="utf-8").read() == mio)
+ajeno = mio + f"[mcp_servers.lectorlocal]\ncommand = 'python.exe'\nargs = ['{servidor_otra}']\n"
+with open(toml, "w", encoding="utf-8") as f:
+    f.write(ajeno)
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    instalar.quitar_de_codex()
+espera("si en Codex esta registrada otra copia que existe, no la toca",
+       open(toml, encoding="utf-8").read() == ajeno and "otra copia" in salida.getvalue(), salida.getvalue())
+
+
+def claude_con(args_registrado, lista=""):
+    """'claude mcp ...' simulado: get dice que esta registrado con ese servidor; list ensena 'lista'."""
+    def run(orden, **kw):
+        if orden[:2] == ["claude.exe", "mcp"]:
+            llamadas_claude.append(orden[2])
+            salida = {"get": f"Command: python.exe\nArgs: {args_registrado}\n", "list": lista}.get(orden[2], "")
+            return subprocess.CompletedProcess(orden, 0, stdout=salida, stderr="")
+        return subprocess.CompletedProcess(orden, 0, stdout="", stderr="")
+    return run
+
+
+guardados = (instalar._claude, subprocess.run)
+instalar._claude = lambda: "claude.exe"
+llamadas_claude.clear()
+subprocess.run = claude_con(servidor_otra)
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    instalar.quitar_de_claude_code(solo_esta=True)
+espera("desinstalar no quita de Claude Code el registro de otra copia que existe",
+       "remove" not in llamadas_claude and "otra copia" in salida.getvalue(), (llamadas_claude, salida.getvalue()))
+subprocess.run = claude_con(instalar.SERVIDOR)
+with contextlib.redirect_stdout(io.StringIO()):
+    instalar.quitar_de_claude_code(solo_esta=True)
+espera("y el de esta copia, si", "remove" in llamadas_claude, llamadas_claude)
+lista = (f"lectorlocal: C:/x/python.exe {instalar.SERVIDOR.replace(os.sep, '/')} - Connected\n"
+         f"lectorlocal-prueba: C:/y/python.exe {servidor_otra.replace(os.sep, '/')} - Connected\n"
+         "borrada: C:/z/python.exe C:/no/existe/servidor_mcp.py - Failed\n")
+subprocess.run = claude_con("", lista)
+espera("reconoce otras copias de LectorLocal registradas con cualquier nombre (y no cuenta esta ni las borradas)",
+       [os.path.normcase(c) for c in instalar.otras_copias()] == [os.path.normcase(otra_copia)], instalar.otras_copias())
+instalar._claude, subprocess.run = guardados
+if codex_antes is None:
+    del os.environ["CODEX_HOME"]
+else:
+    os.environ["CODEX_HOME"] = codex_antes
+
+propia_bin = os.path.join(instalar.AQUI, "bin")
+registro = {"path": rf"C:\Windows;{propia_bin}", "tipo": 2}
+guardados_path = (instalar._leer_path_usuario, instalar._guardar_path_usuario)
+instalar._leer_path_usuario = lambda: (registro["path"], registro["tipo"])
+instalar._guardar_path_usuario = lambda valor, tipo: registro.update(path=valor)
+with contextlib.redirect_stdout(io.StringIO()):
+    r = instalar.quitar_comando()
+espera("quitar el comando: su carpeta sale del PATH y lo demas queda", r is True and registro["path"] == r"C:\Windows",
+       registro)
+instalar._leer_path_usuario, instalar._guardar_path_usuario = guardados_path
+
+
+class OllamaParaDesinstalar:
+    nombre_completo = staticmethod(ollama_real.nombre_completo)
+    borrados = []
+
+    def ejecutable(self):
+        return "ollama.exe"
+
+    def abrir(self, base):
+        return True
+
+    def borrar(self, base, modelo):
+        self.borrados.append(modelo)
+        return True
+
+
+hecho = {}
+guardados = (instalar.quitar_de_claude_code, instalar.quitar_de_codex, instalar.quitar_comando, instalar.otras_copias,
+             instalar.desinstalar_ollama, lectorlocal._procesos_en, lectorlocal._programar_borrado,
+             lectorlocal.ollama_local, lectorlocal.AQUI, g.modelos_instalados)
+instalar.quitar_de_claude_code = lambda solo_esta=False: hecho.setdefault("claude", solo_esta) or True
+instalar.quitar_de_codex = lambda: hecho.setdefault("codex", True)
+instalar.quitar_comando = lambda: hecho.setdefault("path", True)
+instalar.desinstalar_ollama = lambda: hecho.setdefault("ollama", True)
+lectorlocal._programar_borrado = lambda carpeta: hecho.setdefault("carpeta", carpeta)
+lectorlocal.ollama_local = ollama_desinst = OllamaParaDesinstalar()
+lectorlocal.AQUI = instalada = tempfile.mkdtemp()  # una instalacion normal: sin .git
+g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
+con_grafica(8.0)
+
+
+def desinstalar(*argumentos, otras=(), procesos=()):
+    hecho.clear()
+    OllamaParaDesinstalar.borrados = []
+    instalar.otras_copias = lambda: list(otras)
+    lectorlocal._procesos_en = lambda carpeta: list(procesos)
+    return lectorlocal_dice("desinstalar", *argumentos)
+
+
+stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
+codigo, texto = desinstalar()
+espera("desinstalar sin nadie delante (y sin 'si'): no toca nada", codigo == 0 and not hecho
+       and "No he tocado nada" in texto, (hecho, texto))
+codigo, texto = desinstalar("si")
+espera("desinstalar si: lo quita de los agentes y del PATH, borra el modelo (por defecto si), deja Ollama (por "
+       "defecto no) y borra la carpeta al acabar",
+       codigo == 0 and hecho.get("claude") is True and hecho.get("codex") and hecho.get("path")
+       and ollama_desinst.borrados == ["qwen2.5-coder:7b"] and "ollama" not in hecho
+       and hecho.get("carpeta") == instalada and "LectorLocal desinstalado" in texto, (hecho, texto))
+codigo, texto = desinstalar("si", otras=[otra_copia])
+espera("si otra copia de LectorLocal sigue registrada, no borra el modelo (lo comparten)",
+       not ollama_desinst.borrados and "Otra copia de LectorLocal" in texto and hecho.get("carpeta"), texto)
+codigo, texto = desinstalar("si", procesos=["python.exe"])
+espera("si una conversacion abierta usa la carpeta, no la borra: dice que se cierre y que se borre a mano",
+       codigo == 1 and "carpeta" not in hecho and "No la puedo borrar aun" in texto and instalada in texto, texto)
+os.makedirs(os.path.join(instalada, ".git"))
+codigo, texto = desinstalar("si")
+espera("una copia de desarrollo (con .git): la quita de todo, pero la carpeta no la borra",
+       codigo == 0 and "carpeta" not in hecho and "copia de desarrollo" in texto and hecho.get("claude"), texto)
+sys.stdin = stdin_antes
+(instalar.quitar_de_claude_code, instalar.quitar_de_codex, instalar.quitar_comando, instalar.otras_copias,
+ instalar.desinstalar_ollama, lectorlocal._procesos_en, lectorlocal._programar_borrado,
+ lectorlocal.ollama_local, lectorlocal.AQUI, g.modelos_instalados) = guardados
+espera("en una carpeta que nadie usa no hay programas ejecutandose (lo mira Windows de verdad)",
+       lectorlocal._procesos_en(tempfile.mkdtemp()) == [])
+borrable = os.path.join(tempfile.mkdtemp(), "Carpeta con espacios")  # una ruta con espacios, como muchas de usuario
+os.makedirs(os.path.join(borrable, "dentro"))
+open(os.path.join(borrable, "dentro", "algo.txt"), "w").close()
+lectorlocal._programar_borrado(borrable)
+for _ in range(40):  # unos 3 s de espera y el borrado
+    if not os.path.exists(borrable):
+        break
+    time.sleep(0.25)
+espera("el borrado de la carpeta al acabar funciona de verdad (con espacios en la ruta)", not os.path.exists(borrable),
+       os.listdir(borrable) if os.path.exists(borrable) else "")
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
