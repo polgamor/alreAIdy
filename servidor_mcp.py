@@ -105,7 +105,7 @@ MAX_CHARS_SALIDA = 30000    # ~9k tokens: lo maximo que devuelve localizar_en_ar
 # entero en la grafica; con parte en el procesador se multiplican por LENTITUD. Despues de cada lectura
 # larga se apunta el ritmo de verdad de este PC, y se usa ese.
 LIMITE_IA_MIN = 10
-SEGUNDOS_POR_BLOQUE = {"localizar": 6.0, "preguntar": 10.0}
+SEGUNDOS_POR_BLOQUE = {"localizar": 3.0, "preguntar": 10.0}  # medido el 30-11 con 127.0.0.1 (localizar, 1-4 s)
 LENTITUD = 1.0  # cuantas veces mas lenta va la IA en este PC que con el 7b entero en la grafica
 _ritmo = {}     # herramienta -> segundos por bloque medidos en este PC
 # Como se lee solo un trozo de archivo en cada agente: Claude Code tiene la herramienta Read; Codex lee

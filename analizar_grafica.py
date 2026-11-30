@@ -55,7 +55,10 @@ SIN_IA = "ninguno"     # modelo: ninguno = LectorLocal sin IA (solo mapa_archivo
 CAPAS_IA = 28          # capas del 7b: Ollama pone en la grafica las que se le dicen (num_gpu) y el resto en el procesador
 FIJO_CAPAS_GB = 0.8    # medido: lo que ocupa el 7b en la grafica aparte de sus capas...
 GB_POR_CAPA = 0.15     # ... y cada capa (7 capas, 1,8 GB; 14, 2,8; 21, 3,7; 28, 4,8)
-LENTITUD = {28: 1.0, 21: 1.37, 14: 1.76, 7: 2.2, 0: 5.4}  # medido: cuanto mas tarda segun las capas en la grafica
+# Cuantas veces mas tarda la IA segun sus capas en la grafica. Medido el 30-11-2026 (comparar_modelos.py, ya sin
+# los 2 s que perdia cada llamada con localhost): 21 capas 97 s, 14 122 s, 7 151 s y 0 (solo procesador) 708 s,
+# frente a 76 s con las 28.
+LENTITUD = {28: 1.0, 21: 1.28, 14: 1.6, 7: 2.0, 0: 9.3}
 MINIMO_GB = 6.0        # grafica dedicada minima para la IA: con 6 GB caben 24 de 28 capas (un 20 % mas lenta)
 RECOMENDADO_GB = 8.0   # con 8 GB cabe entera
 VENTANA = 8192         # tokens por llamada: los bloques de LectorLocal caben de sobra (con 4096 se ahorra 0,1 GB)

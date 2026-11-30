@@ -514,8 +514,8 @@ espera("sin grafica dedicada -> sin IA", r["modelo"] == "ninguno" and "dedicada"
 r = g.recomendar(nvidia(8.0, 0.2), {"qwen2.5-coder:3b"})
 espera("aunque tenga un modelo mas pequeno descargado, recomienda el 7b (los pequenos no sirven para preguntar)",
        r["modelo"] == "qwen2.5-coder:7b" and not r["instalado"], r)
-espera("lentitud medida: 28 capas 1x, 21 capas 1,37x, 0 capas 5,4x; entre medias, la recta",
-       (g.lentitud(28), g.lentitud(21), g.lentitud(0)) == (1.0, 1.37, 5.4) and 1.0 < g.lentitud(24) < 1.37,
+espera("lentitud medida: 28 capas 1x, 21 capas 1,28x, 0 capas 9,3x; entre medias, la recta",
+       (g.lentitud(28), g.lentitud(21), g.lentitud(0)) == (1.0, 1.28, 9.3) and 1.0 < g.lentitud(24) < 1.28,
        [g.lentitud(c) for c in (28, 24, 21, 0)])
 
 print("\n== Graficas que no son NVIDIA (o NVIDIA sin nvidia-smi): lo que dice Windows")

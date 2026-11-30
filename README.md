@@ -79,7 +79,7 @@ Los ajustes están en `lector.yaml`, en la carpeta de LectorLocal. Se crean solo
 
 - `auto`: lo recomendado para tu gráfica (`qwen2.5-coder:7b`, o sin IA si tu gráfica no llega al mínimo).
 - `ninguno`: sin IA, aunque tu gráfica dé para ella.
-- El nombre de un modelo de Ollama, por ejemplo `"qwen2.5-coder:7b"` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 5 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
+- El nombre de un modelo de Ollama, por ejemplo `"qwen2.5-coder:7b"` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 10 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
 
 Después de cambiarlo, abre una conversación nueva en tu agente.
 

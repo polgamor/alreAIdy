@@ -8,13 +8,15 @@
 # qwen2.5-coder:7b/1/14 pone 14 de sus 28 capas en la grafica. Antes de cada variante se vacia la grafica.
 # La ventana se cambia con LECTOR_NUM_CTX (p. ej. 4096).
 #
-# Medido el 29-11-2026 (RTX 5050 de 8 GB, i5-14500HX, 16 GB de RAM, Ollama 0.40.5), los 4 casos:
-#   7b, 28 de 28 capas en la grafica: 10/12, 7/7, 6/6 | 71 s  | 4,8 GB de grafica
-#   7b, 21 capas:                      igual            | 97 s  | 3,7 GB
-#   7b, 14 capas:                      igual            | 125 s | 2,8 GB
-#   7b,  7 capas:                      igual            | 158 s | 1,8 GB
-#   7b,  0 capas (solo procesador):    igual            | 385 s | 0,2 GB
-#   7b con ventana 4096:               11/12, 6/7, 6/6  | 84 s  | 4,7 GB (ahorra poco)
+# Medido el 30-11-2026 (RTX 5050 de 8 GB, i5-14500HX, 16 GB de RAM, Ollama 0.40.5), los 4 casos. Las del
+# 29-11 llevaban 2 s de mas en cada llamada (Ollama por localhost). El tiempo de una misma variante cambia de
+# una tanda a otra (de 31 a 76 s con las 28 capas): lo que vale es la proporcion dentro de una tanda.
+#   7b, 28 de 28 capas en la grafica: 10/12, 7/7, 6/6 | 76 s  | 4,8 GB de grafica
+#   7b, 21 capas:                      igual            | 97 s  | 3,7 GB  (1,3 veces mas)
+#   7b, 14 capas:                      igual            | 122 s | 3,0 GB  (1,6)
+#   7b,  7 capas:                      igual            | 151 s | 1,8 GB  (2,0)
+#   7b,  0 capas (solo procesador):    igual            | 708 s | 0,5 GB  (9,3)
+#   7b con ventana 4096 (29-11):       11/12, 6/7, 6/6  |       | 4,7 GB (ahorra poco)
 #   3b y 1.5b: preguntar_a_archivo no sirve (0/7, 0/6: contestan NADA a los bloques que si tienen que ver).
 # Repartir el 7b entre grafica y procesador da las mismas respuestas, solo mas despacio. Con 2 bloques a la
 # vez no cambia nada: Ollama atiende de uno en uno (OLLAMA_NUM_PARALLEL=1 por defecto).
