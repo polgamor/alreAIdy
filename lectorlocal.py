@@ -2,6 +2,8 @@
 cualquier ventana nueva de cmd o PowerShell.
 
     lectorlocal            el estado: tu grafica, el modelo de IA y en que agentes esta activo
+    lectorlocal activar    lo pone en Claude Code y en Codex (en los que tengas)
+    lectorlocal desactivar lo quita de ellos, sin borrar nada
     lectorlocal ayuda      lo que puede hacer
 
 Tambien se puede lanzar a mano desde la carpeta de LectorLocal:  .venv\\Scripts\\python.exe lectorlocal.py
@@ -36,7 +38,7 @@ def _claude_code() -> str:
     r = subprocess.run([claude, "mcp", "get", NOMBRE], capture_output=True, text=True, encoding="utf-8",
                        errors="replace")
     if r.returncode != 0:
-        return "no activo"
+        return f"no activo ({NOMBRE} activar)"
     if instalar._registrado_igual(r.stdout, [instalar.PY_VENV, instalar.SERVIDOR]):
         return "activo"
     return f"activo, pero con otra copia de LectorLocal ({instalar._campo(r.stdout, 'Args')})"
@@ -54,14 +56,14 @@ def _codex() -> str:
         texto = ""
     servidor = instalar._servidor_en_codex(texto)
     if not servidor:
-        return "no activo"
+        return f"no activo ({NOMBRE} activar)"
     try:
         import tomllib
         activo = tomllib.loads(texto).get("mcp_servers", {}).get(NOMBRE, {}).get("enabled", True)
     except Exception:
         activo = True
     if not activo:
-        return "desactivado"
+        return f"desactivado ({NOMBRE} activar)"
     if os.path.normcase(os.path.abspath(servidor)) == os.path.normcase(instalar.SERVIDOR):
         return "activo"
     return f"activo, pero con otra copia de LectorLocal ({servidor})"
@@ -115,14 +117,44 @@ def estado() -> int:
     return 0
 
 
-def ayuda() -> int:
-    print(f"{NOMBRE}: el comando de LectorLocal.\n\n"
-          f"  {NOMBRE}               el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
-          f"  {NOMBRE} ayuda         esto")
+def _en_agentes(activo: bool) -> int:
+    """Pone o quita LectorLocal en Claude Code y en Codex (en los que tengas)."""
+    print(f"{'Activando' if activo else 'Desactivando'} LectorLocal en tus agentes.\n\nClaude Code:")
+    en_claude = instalar.claude_code(titulo=False) if activo else instalar.quitar_de_claude_code()
+    print("Codex:")
+    en_codex = instalar.codex(activo=activo, titulo=False)
+    if en_claude is None and en_codex is None:
+        print("\nNo he encontrado ni Claude Code ni Codex.")
+        return 1
+    if False in (en_claude, en_codex):
+        print("\nEn alguno no se ha podido: mira los mensajes de arriba.")
+        return 1
+    if activo:
+        print("\nListo: abre una conversacion nueva en tu agente para que lo vea.")
+    else:
+        print(f"\nListo: desde la proxima conversacion, tu agente ya no lo vera. Para volver: {NOMBRE} activar")
     return 0
 
 
-ORDENES = {"estado": estado, "ayuda": ayuda}
+def activar() -> int:
+    return _en_agentes(True)
+
+
+def desactivar() -> int:
+    return _en_agentes(False)
+
+
+def ayuda() -> int:
+    print(f"{NOMBRE}: el comando de LectorLocal.\n\n"
+          f"  {NOMBRE}               el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
+          f"  {NOMBRE} activar       lo pone en Claude Code y en Codex (en los que tengas)\n"
+          f"  {NOMBRE} desactivar    lo quita de ellos, sin borrar nada: tus ajustes y el modelo se quedan\n"
+          f"  {NOMBRE} ayuda         esto\n\n"
+          "Lo que actives o desactives se nota en la proxima conversacion de tu agente.")
+    return 0
+
+
+ORDENES = {"estado": estado, "activar": activar, "desactivar": desactivar, "ayuda": ayuda}
 
 
 def main(argumentos: list) -> int:

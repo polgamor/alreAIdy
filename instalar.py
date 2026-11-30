@@ -223,9 +223,24 @@ def _carpeta_codex() -> str:
     return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
 
 
-def claude_code():
-    """True si queda registrado, False si no se ha podido y None si no tienes Claude Code."""
-    paso(4, "Registro en Claude Code, para todos tus proyectos")
+def _inventario_agentic_os() -> None:
+    """Con Agentic OS (el de Pol), su inventario se rehace cuando se pone o se quita un servidor MCP."""
+    aos = os.path.join(os.path.expanduser("~"), ".claude", "agentic-os", "aos.js")
+    node = shutil.which("node") or next((n for n in (r"C:\Program Files\nodejs\node.exe",) if os.path.isfile(n)), None)
+    if os.path.isfile(aos) and node:
+        subprocess.run([node, aos, "inventario"], capture_output=True)
+        print("  Agentic OS: inventario actualizado.")
+
+
+def _mcp_claude(claude: str, *args):
+    return subprocess.run([claude, "mcp", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def claude_code(titulo: bool = True):
+    """True si queda registrado, False si no se ha podido y None si no tienes Claude Code. Sin titulo, para el
+    comando lectorlocal (activar)."""
+    if titulo:
+        paso(4, "Registro en Claude Code, para todos tus proyectos")
     orden = [PY_VENV, SERVIDOR]
     a_mano = f'claude mcp add {NOMBRE} --scope user -- "{PY_VENV}" "{SERVIDOR}"'
     claude = _claude()
@@ -233,8 +248,7 @@ def claude_code():
         print(f"  No tienes Claude Code (o no encuentro el comando claude). Si lo instalas, vuelve a ejecutar "
               f"el instalador, o a mano:\n    {a_mano}")
         return None
-    ejecutar = lambda *args: subprocess.run([claude, "mcp", *args], capture_output=True, text=True,
-                                            encoding="utf-8", errors="replace")
+    ejecutar = lambda *args: _mcp_claude(claude, *args)
     actual = ejecutar("get", NOMBRE)
     if actual.returncode == 0 and _registrado_igual(actual.stdout, orden):
         print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta.")
@@ -250,11 +264,27 @@ def claude_code():
             print(f"  No se ha podido registrar: {(r.stderr or r.stdout).strip()[:300]}\n  Prueba a mano:\n    {a_mano}")
             return False
         print(f"  Registrado como '{NOMBRE}'.")
-    aos = os.path.join(os.path.expanduser("~"), ".claude", "agentic-os", "aos.js")
-    node = shutil.which("node") or next((n for n in (r"C:\Program Files\nodejs\node.exe",) if os.path.isfile(n)), None)
-    if os.path.isfile(aos) and node:
-        subprocess.run([node, aos, "inventario"], capture_output=True)
-        print("  Agentic OS: inventario actualizado.")
+    _inventario_agentic_os()
+    return True
+
+
+def quitar_de_claude_code():
+    """Quita LectorLocal de Claude Code (lectorlocal desactivar y desinstalar). True si queda quitado (o no
+    estaba), False si no se ha podido y None si no tienes Claude Code."""
+    claude = _claude()
+    if not claude:
+        print("  No tienes Claude Code (o no encuentro el comando claude).")
+        return None
+    if _mcp_claude(claude, "get", NOMBRE).returncode != 0:
+        print("  No estaba activo.")
+        return True
+    r = _mcp_claude(claude, "remove", NOMBRE, "--scope", "user")
+    if r.returncode != 0:
+        print(f"  No se ha podido quitar: {(r.stderr or r.stdout).strip()[:300]}\n"
+              f"  Prueba a mano:\n    claude mcp remove {NOMBRE} --scope user")
+        return False
+    print("  Quitado: tus agentes ya no lo ven (tus ajustes y el modelo se quedan).")
+    _inventario_agentic_os()
     return True
 
 
@@ -264,7 +294,7 @@ def _texto_toml(valor: str) -> str:
     return f"'{valor}'" if "'" not in valor and "\n" not in valor else json.dumps(valor)
 
 
-def bloque_codex() -> list:
+def bloque_codex(activo: bool = True) -> list:
     return [
         INICIO_CODEX,
         f"[mcp_servers.{NOMBRE}]",
@@ -272,14 +302,14 @@ def bloque_codex() -> list:
         f"args = [{_texto_toml(SERVIDOR)}]",
         "startup_timeout_sec = 60",
         f"tool_timeout_sec = {CODEX_ESPERA_SEG}   # preguntar_a_archivo tarda minutos con archivos grandes",
-        FIN_CODEX,
-    ]
+    ] + ([] if activo else [f"enabled = false   # desactivado con '{NOMBRE} desactivar'; '{NOMBRE} activar' lo vuelve a poner"]
+         ) + [FIN_CODEX]
 
 
-def config_codex(texto: str) -> str:
-    """El config.toml de Codex con LectorLocal registrado. Quita el bloque de una instalacion anterior y
-    cualquier tabla [mcp_servers.lectorlocal] puesta a mano (dos tablas con el mismo nombre rompen el
-    archivo) y pone el bloque al final. Lo demas queda tal cual, con sus saltos de linea."""
+def config_codex(texto: str, activo: bool = True) -> str:
+    """El config.toml de Codex con LectorLocal registrado (activo o con enabled = false). Quita el bloque de
+    una instalacion anterior y cualquier tabla [mcp_servers.lectorlocal] puesta a mano (dos tablas con el
+    mismo nombre rompen el archivo) y pone el bloque al final. Lo demas queda tal cual, con sus saltos de linea."""
     salto = "\r\n" if "\r\n" in texto else "\n"
     tabla = re.compile(rf"^\s*\[\s*mcp_servers\s*\.\s*[\"']?{NOMBRE}[\"']?\s*[.\]]")
     lineas, en_bloque, en_tabla = [], False, False
@@ -295,7 +325,7 @@ def config_codex(texto: str) -> str:
             lineas.append(linea)
     while lineas and not lineas[-1].strip():
         lineas.pop()
-    return salto.join(lineas + ([""] if lineas else []) + bloque_codex()) + salto
+    return salto.join(lineas + ([""] if lineas else []) + bloque_codex(activo)) + salto
 
 
 def _error_toml(texto: str):
@@ -321,13 +351,17 @@ def _servidor_en_codex(texto: str) -> str:
         return ""
 
 
-def codex():
-    """True si queda registrado, False si no se ha podido y None si no tienes Codex. Se escribe en su
-    config.toml porque 'codex mcp add' no deja poner el tiempo de espera."""
-    paso(5, "Registro en Codex, para todos tus proyectos")
+def codex(activo: bool = True, titulo: bool = True):
+    """True si queda registrado (o, con activo=False, desactivado), False si no se ha podido y None si no
+    tienes Codex. Se escribe en su config.toml porque 'codex mcp add' no deja poner el tiempo de espera.
+    Desactivado = el mismo bloque con enabled = false: Codex lo salta sin perder nada. Sin titulo, para el
+    comando lectorlocal."""
+    if titulo:
+        paso(5, "Registro en Codex, para todos tus proyectos")
     carpeta = _carpeta_codex()
     if not (shutil.which("codex") or os.path.isdir(carpeta)):
-        print("  No tienes Codex (o no lo encuentro). Si lo instalas, vuelve a ejecutar el instalador.")
+        print("  No tienes Codex (o no lo encuentro)."
+              + (" Si lo instalas, vuelve a ejecutar el instalador." if activo else ""))
         return None
     ruta = os.path.join(carpeta, "config.toml")
     try:
@@ -341,12 +375,16 @@ def codex():
         print(f"  Tu {ruta} ya tiene un error ({error}), asi que no lo toco. Arreglalo y vuelve a "
               f"ejecutar el instalador, o anade esto al final a mano:\n{a_mano}")
         return False
-    nuevo = config_codex(antes)
+    if not activo and not (_servidor_en_codex(antes) or
+                           re.search(rf"^\s*\[\s*mcp_servers\s*\.\s*[\"']?{NOMBRE}[\"']?\s*\]", antes, re.M)):
+        print("  No estaba activo.")
+        return True
+    nuevo = config_codex(antes, activo)
     if nuevo == antes:
-        print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta.")
+        print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta." if activo else "  Ya estaba desactivado.")
         return True
     otra = _otra_instalacion(_servidor_en_codex(antes))
-    if otra and not preguntar(f"Ya tienes '{NOMBRE}' en Codex, desde {otra}. Lo cambio a {AQUI}?", False):
+    if activo and otra and not preguntar(f"Ya tienes '{NOMBRE}' en Codex, desde {otra}. Lo cambio a {AQUI}?", False):
         print(f"  Lo dejo como estaba: Codex sigue usando el de {otra}.")
         return True
     error = _error_toml(nuevo)
@@ -362,7 +400,10 @@ def codex():
     with open(temporal, "w", encoding="utf-8", newline="") as f:
         f.write(nuevo)
     os.replace(temporal, ruta)  # de golpe: Codex nunca lee un archivo a medias
-    print(f"  Registrado como '{NOMBRE}' en {ruta}, con hasta {CODEX_ESPERA_SEG // 60} minutos por respuesta.")
+    if activo:
+        print(f"  Registrado como '{NOMBRE}' en {ruta}, con hasta {CODEX_ESPERA_SEG // 60} minutos por respuesta.")
+    else:
+        print(f"  Desactivado (enabled = false en {ruta}): Codex ya no lo ve; tus ajustes y el modelo se quedan.")
     return True
 
 

@@ -1107,6 +1107,94 @@ espera("una orden que no existe: lo dice, ensena la ayuda y acaba con error",
 instalar._claude, lectorlocal._ollama, lectorlocal._codex, g.modelos_instalados = guardados
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
+print("\n== lectorlocal activar y desactivar (Claude Code simulado y un config.toml de Codex de prueba)")
+import tomllib  # noqa: E402
+casa = tempfile.mkdtemp()
+toml = os.path.join(casa, "config.toml")
+codex_antes = os.environ.get("CODEX_HOME")
+os.environ["CODEX_HOME"] = casa
+mio = '[mcp_servers.otro]\ncommand = "otro.exe"\n'
+
+
+def en_codex():
+    """La tabla de LectorLocal en el config.toml de prueba ({} si no esta)."""
+    with open(toml, encoding="utf-8") as f:
+        return tomllib.loads(f.read()).get("mcp_servers", {}).get("lectorlocal", {})
+
+
+with open(toml, "w", encoding="utf-8") as f:
+    f.write(mio)
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    r = instalar.codex(activo=False, titulo=False)
+espera("desactivar en Codex sin LectorLocal registrado: dice que no estaba y no toca el archivo",
+       r is True and "No estaba activo" in salida.getvalue() and open(toml, encoding="utf-8").read() == mio, salida.getvalue())
+with contextlib.redirect_stdout(io.StringIO()):
+    instalar.codex(activo=True, titulo=False)
+    r = instalar.codex(activo=False, titulo=False)
+with open(toml, encoding="utf-8") as f:
+    texto = f.read()
+espera("desactivar en Codex: el mismo bloque con enabled = false; lo demas del archivo, igual",
+       r is True and en_codex().get("enabled") is False and en_codex().get("tool_timeout_sec") == 1800
+       and texto.startswith(mio) and texto.count(instalar.INICIO_CODEX) == 1, texto)
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    instalar.codex(activo=False, titulo=False)
+    instalar.codex(activo=True, titulo=False)
+espera("desactivar dos veces: 'ya estaba'; activar: quita el enabled = false",
+       "Ya estaba desactivado" in salida.getvalue() and "enabled" not in en_codex(), salida.getvalue())
+
+llamadas_claude, registrado = [], {"si": True}
+
+
+def claude_simulado(orden, **kw):
+    """'claude mcp get/remove/add' sin Claude Code de verdad (y el resto de ordenes, sin hacer nada)."""
+    if orden[:2] == ["claude.exe", "mcp"]:
+        llamadas_claude.append(orden[2])
+        if orden[2] == "get":
+            return subprocess.CompletedProcess(orden, 0 if registrado["si"] else 1, stdout="", stderr="")
+        registrado["si"] = orden[2] == "add"
+    return subprocess.CompletedProcess(orden, 0, stdout="", stderr="")
+
+
+guardados = (instalar._claude, subprocess.run)
+instalar._claude, subprocess.run = (lambda: "claude.exe"), claude_simulado
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    codigo = lectorlocal.main(["desactivar"])
+texto = salida.getvalue()
+espera("lectorlocal desactivar: lo quita de Claude Code y pone enabled = false en Codex, y dice como volver",
+       codigo == 0 and "remove" in llamadas_claude and not registrado["si"] and en_codex().get("enabled") is False
+       and "lectorlocal activar" in texto, texto)
+llamadas_claude.clear()
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    otra_vez = lectorlocal.main(["desactivar"])
+espera("desactivar otra vez: en Claude Code no estaba (no quita nada) y en Codex ya estaba desactivado",
+       otra_vez == 0 and "remove" not in llamadas_claude and "No estaba activo" in salida.getvalue()
+       and "Ya estaba desactivado" in salida.getvalue(), salida.getvalue())
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    codigo = lectorlocal.main(["activar"])
+espera("lectorlocal activar: lo vuelve a poner en los dos y dice que se nota en una conversacion nueva",
+       codigo == 0 and "add" in llamadas_claude and registrado["si"] and "enabled" not in en_codex()
+       and "conversacion nueva" in salida.getvalue(), salida.getvalue())
+instalar._claude = lambda: None
+shutil.rmtree(casa)
+os.environ["CODEX_HOME"] = os.path.join(casa, "no-existe")
+quien, shutil.which = shutil.which, (lambda nombre: None)  # tampoco el comando codex
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    codigo = lectorlocal.main(["desactivar"])
+shutil.which = quien
+espera("sin Claude Code ni Codex: lo dice y acaba con error", codigo == 1 and "ni Claude Code ni Codex" in salida.getvalue(),
+       salida.getvalue())
+instalar._claude, subprocess.run = guardados
+if codex_antes is None:
+    del os.environ["CODEX_HOME"]
+else:
+    os.environ["CODEX_HOME"] = codex_antes
+
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
 falso = tempfile.mkdtemp()  # un mcp inventado de la version 3.0.0, sin lo que usa el servidor
 os.makedirs(os.path.join(falso, "mcp"))
