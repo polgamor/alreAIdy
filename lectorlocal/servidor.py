@@ -15,9 +15,11 @@ el analisis de la grafica, Ollama con su modelo y el registro en Claude Code y e
 Despues no hay que tocar nada: si Ollama esta cerrado se abre, si falta el modelo
 se descarga, y si cambias de grafica (otro PC) se vuelve a analizar.
 
+Arranque: python -m lectorlocal.servidor (o servidor_mcp.py, en la carpeta de LectorLocal).
+
 Modelo y ajustes: seccion 'lector' de proyecto.yaml (con Agentic OS) o de
 lector.yaml (sin el; se crea solo). Se leen en cada llamada. 'auto' usa lo que
-analizar_grafica.py recomienda para la grafica. Las variables de entorno, si las
+lectorlocal.grafica recomienda para la grafica. Las variables de entorno, si las
 pones, mandan sobre el archivo:
   LECTOR_MODELO    modelo de Ollama, o 'ninguno' para no usar la IA
   LECTOR_NUM_CTX   ventana del modelo, en tokens
@@ -53,7 +55,10 @@ except ImportError:
         sys.exit(f"LectorLocal: {problema}. Ejecuta instalar.bat (o python instalar.py) en la carpeta "
                  "de LectorLocal: lo deja bien.")
 
-def _comando(carpeta: str = os.path.dirname(os.path.abspath(__file__))) -> str:
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de LectorLocal (la del paquete)
+
+
+def _comando(carpeta: str = RAIZ) -> str:
     """Como ejecutar el comando lectorlocal de esta copia, con su ruta entera: la terminal del agente
     hereda el PATH de cuando se abrio, y si LectorLocal se instalo despues, no lo encontraria por su nombre.
     El instalador lo deja en bin\\<nombre>.cmd; sin el (una copia de desarrollo), con su Python."""
@@ -64,7 +69,7 @@ def _comando(carpeta: str = os.path.dirname(os.path.abspath(__file__))) -> str:
         comandos = []
     if comandos:
         return f'"{os.path.join(carpeta_bin, comandos[0])}"'
-    return f'"{os.path.join(carpeta, ".venv", "Scripts", "python.exe")}" "{os.path.join(carpeta, "lectorlocal.py")}"'
+    return f'"{os.path.join(carpeta, ".venv", "Scripts", "python.exe")}" "{os.path.join(carpeta, "lectorlocal")}"'
 
 
 def _instrucciones() -> str:
@@ -701,11 +706,8 @@ def _cabecera(nombre: str, lenguaje: str, ini: int, fin: int, total: int) -> str
 
 # ---------------------------------------------------------------- Ollama
 
-try:  # en la misma carpeta
-    import analizar_grafica as grafica_local
-    import ollama_local
-except ImportError:  # copiado sin sus companeros: solo variables de entorno y los valores de arriba
-    grafica_local = ollama_local = None
+from . import grafica as grafica_local  # noqa: E402
+from . import ollama_local  # noqa: E402
 
 
 class Preparando(ErrorLector):
@@ -1436,7 +1438,7 @@ if _ia_activada():
     mcp.tool()(localizar_en_archivo)
     mcp.tool()(preguntar_a_archivo)
 
-if __name__ == "__main__":
+def main() -> None:
     # Lanzado a mano se queda esperando JSON-RPC por la entrada estandar: es lo
     # normal, quien debe arrancarlo es el cliente MCP. Ctrl+C lo para sin el
     # traceback de 40 lineas que parece un fallo y no lo es.
@@ -1444,3 +1446,7 @@ if __name__ == "__main__":
         mcp.run()
     except KeyboardInterrupt:
         print("servidor detenido", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -8,7 +8,7 @@ cualquier ventana nueva de cmd o PowerShell.
     lectorlocal desinstalar  lo quita de este PC (pregunta antes)
     lectorlocal ayuda      lo que puede hacer
 
-Tambien se puede lanzar a mano desde la carpeta de LectorLocal:  .venv\\Scripts\\python.exe lectorlocal.py
+Tambien se puede lanzar a mano:  .venv\\Scripts\\python.exe -m lectorlocal  (desde la carpeta de LectorLocal)
 Solo usa la biblioteca estandar de Python (y los modulos de LectorLocal).
 """
 import json
@@ -18,11 +18,11 @@ import shutil
 import subprocess
 import sys
 
-AQUI = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, AQUI)
-import analizar_grafica  # noqa: E402
-import instalar  # noqa: E402
-import ollama_local  # noqa: E402
+from . import grafica as analizar_grafica
+from . import instalar
+from . import ollama_local
+
+AQUI = instalar.AQUI  # la carpeta de LectorLocal (la del paquete)
 
 NOMBRE = instalar.NOMBRE
 
@@ -394,8 +394,13 @@ def main(argumentos: list) -> int:
     return ORDENES[orden](argumentos[1:])
 
 
-if __name__ == "__main__":
+def principal() -> None:
+    """La entrada del comando (python -m lectorlocal, y el lectorlocal que instala pip)."""
     try:
         sys.exit(main(sys.argv[1:]))
     except KeyboardInterrupt:
         sys.exit("\nCancelado.")
+
+
+if __name__ == "__main__":
+    principal()

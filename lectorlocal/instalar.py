@@ -1,12 +1,12 @@
-"""Instala LectorLocal de una vez: doble clic en instalar.bat, o
+"""Instala LectorLocal de una vez: doble clic en instalar.bat, o, en la carpeta de LectorLocal,
 
     python instalar.py
 
 Por orden: el entorno de Python con el paquete mcp, el analisis de la grafica, Ollama
 con su modelo, el registro en Claude Code y en Codex (en los que tengas, para todos tus
-proyectos) y una prueba final.
+proyectos), el comando lectorlocal y una prueba final.
 Se puede repetir sin miedo, por ejemplo al cambiar de PC: lo que ya esta hecho se salta.
-Solo usa la biblioteca estandar de Python.
+Solo usa la biblioteca estandar de Python (se ejecuta antes de que exista el entorno con mcp).
 """
 import json
 import os
@@ -18,8 +18,8 @@ import tempfile
 import threading
 import urllib.request
 
-AQUI = os.path.dirname(os.path.abspath(__file__))
-SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")
+AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de LectorLocal (la del paquete)
+SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")  # lo que se registra en los agentes: arranca lectorlocal.servidor
 VENV = os.path.join(AQUI, ".venv")
 PY_VENV = os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
 
@@ -43,9 +43,8 @@ INICIO_CODEX = f"# >>> LectorLocal ({NOMBRE}): lo escribe su instalador y lo reh
 FIN_CODEX = f"# <<< LectorLocal ({NOMBRE})"
 PASOS = 7
 
-sys.path.insert(0, AQUI)
-import analizar_grafica  # noqa: E402
-import ollama_local  # noqa: E402
+from . import grafica as analizar_grafica  # noqa: E402
+from . import ollama_local  # noqa: E402
 
 
 def paso(n: int, texto: str) -> None:
@@ -435,8 +434,8 @@ def codex(activo: bool = True, titulo: bool = True):
 # ---------------------------------------------------------------- el comando lectorlocal
 
 def escribir_comando(carpeta: str = AQUI) -> str:
-    """Crea bin\\<nombre>.cmd en la carpeta de LectorLocal: lanza lectorlocal.py con su Python. Devuelve la
-    carpeta bin, que es la que va al PATH (solo ella: el resto de archivos no son comandos)."""
+    """Crea bin\\<nombre>.cmd en la carpeta de LectorLocal: lanza el paquete lectorlocal (su __main__) con su
+    Python. Devuelve la carpeta bin, que es la que va al PATH (solo ella: el resto de archivos no son comandos)."""
     carpeta_bin = os.path.join(carpeta, "bin")
     os.makedirs(carpeta_bin, exist_ok=True)
     with open(os.path.join(carpeta_bin, f"{NOMBRE}.cmd"), "w", encoding="ascii", newline="\r\n") as f:
@@ -445,7 +444,7 @@ def escribir_comando(carpeta: str = AQUI) -> str:
                 "setlocal\n"
                 f"set LECTORLOCAL_NOMBRE={NOMBRE}\n"
                 "rem '& exit /b' en la misma linea: tras desinstalar, este archivo ya no existe y cmd no lo relee.\n"
-                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %* & exit /b\n')
+                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal" %* & exit /b\n')
     return carpeta_bin
 
 
@@ -475,7 +474,7 @@ def _otro_comando(path: str, carpeta_bin: str):
         entrada = os.path.expandvars(entrada.strip().strip('"'))
         if (entrada and not _misma_carpeta(entrada, carpeta_bin)
                 and os.path.isfile(os.path.join(entrada, f"{NOMBRE}.cmd"))
-                and os.path.isfile(os.path.join(entrada, os.pardir, "lectorlocal.py"))):
+                and os.path.isfile(os.path.join(entrada, os.pardir, "lectorlocal", "__init__.py"))):
             return os.path.abspath(entrada)
     return None
 
@@ -691,10 +690,15 @@ def main() -> None:
     sys.exit(1)
 
 
-if __name__ == "__main__":
+def ejecutar() -> None:
+    """La entrada de la instalacion (instalar.py e instalar.bat, en la carpeta de LectorLocal)."""
     try:
         main()
     except subprocess.CalledProcessError as e:
         sys.exit(f"\nHa fallado un paso: {e}")
     except KeyboardInterrupt:
         sys.exit("\nCancelado.")
+
+
+if __name__ == "__main__":
+    ejecutar()

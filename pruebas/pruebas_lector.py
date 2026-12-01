@@ -15,10 +15,10 @@ import tempfile
 import threading
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-LECTOR = os.path.dirname(AQUI)                       # la carpeta del proyecto, con servidor_mcp.py
+LECTOR = os.path.dirname(AQUI)                       # la carpeta del proyecto, con el paquete lectorlocal
 sys.path.insert(0, os.path.join(AQUI, "stub"))       # el MCP falso va primero: no hace falta el de verdad
 sys.path.insert(0, LECTOR)
-import servidor_mcp as s  # noqa: E402
+from lectorlocal import servidor as s  # noqa: E402
 
 EJEMPLOS = os.path.join(AQUI, "ejemplos")
 if not os.path.isdir(EJEMPLOS):
@@ -61,7 +61,7 @@ ARCHIVOS = [os.path.join(EJEMPLOS, n) for n in sorted(os.listdir(EJEMPLOS))] + [
     MINIFICADO,
     DATOS,
     os.path.join(LECTOR, "carga_masiva.txt"),  # texto de relleno de 0,5 MB; solo en el PC de Pol (si no esta, se salta)
-    os.path.join(LECTOR, "servidor_mcp.py"),
+    os.path.join(LECTOR, "lectorlocal", "servidor.py"),
     os.path.join(AQUI, "pruebas_lector.py"),
 ]
 ARCHIVOS = [a for a in ARCHIVOS if os.path.isfile(a)]
@@ -487,7 +487,7 @@ r = s.localizar_en_archivo(api, "algo")
 espera("Ollama apagado -> ERROR que lo dice", r.startswith("ERROR: no se pudo hablar con Ollama"), r)
 
 print("\n== proyecto.yaml (seccion lector) y analizar_grafica.py")
-import analizar_grafica as g  # noqa: E402
+from lectorlocal import grafica as g  # noqa: E402
 todos = {m[0] for m in g.MODELOS}
 nvidia = lambda vram, uso: {"nombre": "NVIDIA de prueba", "vram_gb": vram, "en_uso_gb": uso, "tipo": "nvidia"}
 # Requisitos (medido el 29-11-2026): la IA es siempre el 7b; con 8 GB o mas, entero en la grafica; de 6 a 8 GB,
@@ -788,7 +788,7 @@ espera("sin Ollama y con la ruta mal: dice lo de la ruta, que es lo que hay que 
 
 print("\n== Registro en Codex (su config.toml), con media hora de espera por respuesta")
 import tomllib  # noqa: E402
-import instalar  # noqa: E402
+from lectorlocal import instalar  # noqa: E402
 casa_codex = tempfile.mkdtemp()
 codex_antes = os.environ.get("CODEX_HOME")
 os.environ["CODEX_HOME"] = casa_codex
@@ -1034,9 +1034,9 @@ carpeta_prueba = tempfile.mkdtemp()
 carpeta_bin = instalar.escribir_comando(carpeta_prueba)
 with open(os.path.join(carpeta_bin, "lectorlocal.cmd"), "rb") as f:
     cmd = f.read()
-espera("bin\\lectorlocal.cmd lanza lectorlocal.py con el Python de LectorLocal (y saltos de linea de Windows)",
+espera("bin\\lectorlocal.cmd lanza el paquete lectorlocal con el Python de LectorLocal (y saltos de linea de Windows)",
        b"set LECTORLOCAL_NOMBRE=lectorlocal\r\n" in cmd
-       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal.py" %* & exit /b\r\n' in cmd, cmd)
+       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal" %* & exit /b\r\n' in cmd, cmd)
 espera("PATH: la carpeta bin va al final, una sola vez, y lo demas (con sus %VARIABLES%) queda igual",
        instalar.path_con(r"C:\Windows;%USERPROFILE%\bin", carpeta_bin) == rf"C:\Windows;%USERPROFILE%\bin;{carpeta_bin}"
        and instalar.path_con(rf"C:\Windows;{carpeta_bin.upper()}", carpeta_bin) == rf"C:\Windows;{carpeta_bin.upper()}")
@@ -1045,7 +1045,8 @@ espera("PATH vacio, o con ';' al final", instalar.path_con("", carpeta_bin) == c
 espera("PATH: quitarla deja lo demas igual", instalar.path_sin(rf"C:\A;{carpeta_bin};C:\B", carpeta_bin) == r"C:\A;C:\B")
 otra_instalacion = tempfile.mkdtemp()
 os.makedirs(os.path.join(otra_instalacion, "bin"))
-for nombre in (os.path.join("bin", "lectorlocal.cmd"), "lectorlocal.py"):
+os.makedirs(os.path.join(otra_instalacion, "lectorlocal"))
+for nombre in (os.path.join("bin", "lectorlocal.cmd"), os.path.join("lectorlocal", "__init__.py")):
     open(os.path.join(otra_instalacion, nombre), "w").close()
 otra_bin = os.path.join(otra_instalacion, "bin")
 espera("reconoce el comando de otra instalacion de LectorLocal en el PATH (y no confunde la propia)",
@@ -1076,7 +1077,7 @@ espera("y si se le dice que si, cambia la otra por esta", registro["path"] == rf
 sys.stdin = stdin_antes
 instalar._leer_path_usuario, instalar._guardar_path_usuario, instalar.escribir_comando = guardados
 
-import lectorlocal  # noqa: E402
+from lectorlocal import comando as lectorlocal  # noqa: E402
 guardados = (instalar._claude, lectorlocal._ollama, lectorlocal._codex, g.modelos_instalados)
 instalar._claude, lectorlocal._ollama, lectorlocal._codex = (lambda: None), (lambda: "abierto"), (lambda: "no instalado")
 g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
@@ -1263,9 +1264,9 @@ open(os.path.join(con_bin, "bin", "lectorlocal.cmd"), "w").close()
 sin_bin = tempfile.mkdtemp()
 espera("el comando va con su ruta entera (la terminal del agente puede no tenerlo aun en el PATH)",
        s._comando(con_bin) == f'"{os.path.join(con_bin, "bin", "lectorlocal.cmd")}"', s._comando(con_bin))
-espera("sin bin (una copia de desarrollo), con su Python y lectorlocal.py",
+espera("sin bin (una copia de desarrollo), con su Python y el paquete lectorlocal",
        s._comando(sin_bin) == f'"{os.path.join(sin_bin, ".venv", "Scripts", "python.exe")}" '
-                              f'"{os.path.join(sin_bin, "lectorlocal.py")}"', s._comando(sin_bin))
+                              f'"{os.path.join(sin_bin, "lectorlocal")}"', s._comando(sin_bin))
 texto = s._instrucciones()
 espera("las instrucciones dicen por donde empezar, como cambiar los ajustes y que desinstalar solo si se pide",
        "mapa_archivo" in texto and "buscar_en_archivo" in texto and "modelo auto|ninguno" in texto
@@ -1454,7 +1455,7 @@ shutil.rmtree(falso, ignore_errors=True)
 def timeout_con(valor):
     """El TIMEOUT con el que arranca el servidor si LECTOR_TIMEOUT vale esto (o el error, si no arranca)."""
     entorno = dict(os.environ, LECTOR_TIMEOUT=valor, PYTHONPATH=os.pathsep.join([os.path.join(AQUI, "stub"), LECTOR]))
-    p = subprocess.run([sys.executable, "-B", "-c", "import servidor_mcp; print(servidor_mcp.TIMEOUT)"],
+    p = subprocess.run([sys.executable, "-B", "-c", "from lectorlocal import servidor; print(servidor.TIMEOUT)"],
                        capture_output=True, text=True, env=entorno, stdin=subprocess.DEVNULL, timeout=60)
     return p.stdout.strip() if p.returncode == 0 else p.stderr.strip()[-200:]
 

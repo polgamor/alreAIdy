@@ -2,9 +2,9 @@
 los ajustes con los que LectorLocal no llena la grafica: siempre con margen para
 Windows, VS Code y el navegador, para que todo siga fluido mientras trabajas.
 
-    .venv\\Scripts\\python.exe analizar_grafica.py
+    .venv\\Scripts\\python.exe -m lectorlocal.grafica      (en la carpeta de LectorLocal)
 
-No hace falta ejecutarlo a mano: lo hace instalar.py y, despues, el servidor, que lo
+No hace falta ejecutarlo a mano: lo hace el instalador y, despues, el servidor, que lo
 repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
 Reconoce graficas NVIDIA, AMD e Intel (estas dos, sin probar). La IA necesita una dedicada de
 6 GB o mas (recomendado 8 GB); con menos, integrada o ninguna, LectorLocal funciona sin IA.
@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import urllib.request
 
-AQUI = os.path.dirname(os.path.abspath(__file__))
+AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de LectorLocal (la del paquete)
 # 127.0.0.1 y no localhost: en Windows, localhost prueba antes IPv6 (::1), donde Ollama no escucha, y cada
 # llamada esperaba 2 s a que fallara (medido el 29-11-2026).
 OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
@@ -342,16 +342,16 @@ def _bloque(eleccion: dict, grafica: dict, recomendado: dict) -> list:
     elegido = lambda clave: _yaml(eleccion.get(clave, "auto") if eleccion.get(clave) not in (None, "") else "auto")
     lineas = [
         INICIO,
-        "#     'auto' = lo recomendado para tu grafica. analizar_grafica.py rellena 'grafica' y 'recomendado'.",
+        "#     'auto' = lo recomendado para tu grafica. LectorLocal rellena 'grafica' y 'recomendado'.",
         "lector:",
         f"  modelo: {elegido('modelo'):<22} # auto, ninguno (sin IA) o un modelo de Ollama, p. ej. \"qwen2.5-coder:7b\"",
         f"  num_ctx: {elegido('num_ctx'):<21} # auto, o la ventana en tokens (p. ej. 8192)",
-        "  grafica:                       # la escribe analizar_grafica.py",
+        "  grafica:                       # la escribe LectorLocal",
         f"    nombre: {_yaml(grafica['nombre'])}",
         f"    vram_gb: {grafica['vram_gb']:.1f}",
         f"    en_uso_gb: {grafica['en_uso_gb']:.1f}",
         f"    analizada: {_yaml(grafica.get('analizada') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))}",
-        "  recomendado:                   # la escribe analizar_grafica.py",
+        "  recomendado:                   # la escribe LectorLocal",
     ]
     lineas += [f"    {clave}: {_yaml(valor)}" for clave, valor in recomendado.items()]
     return lineas + [FIN]

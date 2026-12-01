@@ -14,7 +14,7 @@ import time
 AQUI = os.path.dirname(os.path.abspath(__file__))
 LECTOR = os.path.dirname(AQUI)
 sys.path.insert(0, LECTOR)
-import servidor_mcp as s  # noqa: E402
+from lectorlocal import servidor as s  # noqa: E402
 
 API = os.path.join(AQUI, "ejemplos", "api.php")
 # Lo que tiene que decir cada respuesta de preguntar_a_archivo, en el orden del codigo: (dato, expresion que lo
