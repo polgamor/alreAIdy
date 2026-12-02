@@ -1,5 +1,7 @@
-"""Alreaidy: para que tu agente de programacion (Claude Code o Codex) lea archivos grandes y codigo sin
-gastar tokens, con una IA que funciona en tu propio PC (Ollama).
+"""Alreaidy: "Your agent has alreaidy read it."
+
+Para que tu agente de programacion (Claude Code o Codex) lea archivos grandes y codigo sin gastar tokens,
+con una IA que funciona en tu propio PC (Ollama).
 
   alreaidy.servidor   el servidor MCP (python -m alreaidy.servidor)
   alreaidy.comando    el comando alreaidy: estado, modelo, activar, desactivar, desinstalar

@@ -18,7 +18,25 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)                       # la carpeta del proyecto, con el paquete alreaidy
 sys.path.insert(0, os.path.join(AQUI, "stub"))       # el MCP falso va primero: no hace falta el de verdad
 sys.path.insert(0, RAIZ)
+from alreaidy import instalar  # noqa: E402
 from alreaidy import servidor as s  # noqa: E402
+
+
+def lo_de_este_pc():
+    """Lo que las pruebas no pueden tocar: el PATH del usuario, la carpeta bin y los ajustes de esta copia."""
+    carpeta_bin, ficha = os.path.join(RAIZ, "bin"), os.path.join(RAIZ, "proyecto.yaml")
+    archivos = [os.path.join(carpeta_bin, n) for n in sorted(os.listdir(carpeta_bin))] if os.path.isdir(carpeta_bin) else []
+    return (leer_path_de_verdad() if os.name == "nt" else None, [(a, os.stat(a).st_mtime_ns) for a in archivos],
+            open(ficha, encoding="utf-8").read() if os.path.isfile(ficha) else None)
+
+
+def path_intocable(valor, tipo):
+    raise AssertionError("una prueba iba a cambiar de verdad el PATH de este PC: tiene que simularlo")
+
+
+leer_path_de_verdad = instalar._leer_path_usuario
+instalar._guardar_path_usuario = path_intocable  # del 30-11 al 02-12-2026, una prueba lo cambiaba sin querer
+AL_EMPEZAR = lo_de_este_pc()
 
 EJEMPLOS = os.path.join(AQUI, "ejemplos")
 if not os.path.isdir(EJEMPLOS):
@@ -862,10 +880,11 @@ def instalar_con(en_claude, en_codex, funciona=True):
     """El final del instalador segun lo que haya salido de cada paso (los pasos, simulados)."""
     import contextlib
     import io
-    pasos = ("entorno", "grafica", "ollama", "claude_code", "codex", "prueba")
+    pasos = ("entorno", "grafica", "ollama", "claude_code", "codex", "comando", "prueba")
     guardados = {n: getattr(instalar, n) for n in pasos}
     instalar.entorno, instalar.grafica, instalar.ollama = (lambda: None), (lambda: {}), (lambda r: None)
     instalar.claude_code, instalar.codex, instalar.prueba = (lambda: en_claude), (lambda: en_codex), (lambda: funciona)
+    instalar.comando = lambda: True  # si no, pondria el comando en el PATH de verdad
     salida, codigo = io.StringIO(), 0
     try:
         with contextlib.redirect_stdout(salida):
@@ -1488,5 +1507,7 @@ valores = {v: timeout_con(v) for v in ("900", "diez", "", "0", "-5")}
 espera("ALREAIDY_TIMEOUT: un numero lo usa; texto, vacio, 0 o negativo no impiden arrancar (usa 600)",
        valores == {"900": "900", "diez": "600", "": "600", "0": "600", "-5": "600"}, valores)
 
+espera("las pruebas no han tocado nada de este PC: ni el PATH, ni la carpeta bin, ni sus ajustes",
+       lo_de_este_pc() == AL_EMPEZAR, "han cambiado el PATH del usuario, la carpeta bin o proyecto.yaml")
 print(f"\nRESULTADO: {ok} OK, {ko} fallos")
 sys.exit(1 if ko else 0)

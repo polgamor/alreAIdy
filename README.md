@@ -1,5 +1,7 @@
 # Alreaidy
 
+> **Your agent has alreaidy read it.**
+
 Para que tu agente de programación (Claude Code o Codex) lea archivos grandes y código sin gastar tokens. Lo exacto, como el índice de un archivo o una búsqueda, lo hace Python al instante. Lo que pide entender el archivo lo hace una IA que funciona en tu propio PC, con [Ollama](https://ollama.com).
 
 Tu agente ya no tiene que leerse un archivo de 5.000 líneas entero: le pide a Alreaidy el índice, una búsqueda o una respuesta, y recibe solo eso.
