@@ -1,4 +1,4 @@
-# Alreaidy
+# alreAIdy
 
 > **Your agent has alreaidy read it.**
 
