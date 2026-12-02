@@ -1,7 +1,7 @@
 <?php
 /**
  * API de préstamos de la Biblioteca Municipal.
- * Ejemplo inventado para las pruebas de LectorLocal: no es de ningún proyecto real.
+ * Ejemplo inventado para las pruebas de Alreaidy: no es de ningún proyecto real.
  *
  * Rutas:
  *   GET  /api/libros                    catálogo, con búsqueda por título o autor

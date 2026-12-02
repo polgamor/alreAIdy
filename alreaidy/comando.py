@@ -1,15 +1,15 @@
-"""El comando lectorlocal: lo pone el instalador en tu PATH (bin\\lectorlocal.cmd), asi que funciona en
+"""El comando alreaidy: lo pone el instalador en tu PATH (bin\\alreaidy.cmd), asi que funciona en
 cualquier ventana nueva de cmd o PowerShell.
 
-    lectorlocal            el estado: tu grafica, el modelo de IA y en que agentes esta activo
-    lectorlocal modelo     los modelos que puedes elegir; con un nombre (auto, ninguno...), lo pone
-    lectorlocal activar    lo pone en Claude Code y en Codex (en los que tengas)
-    lectorlocal desactivar lo quita de ellos, sin borrar nada
-    lectorlocal desinstalar  lo quita de este PC (pregunta antes)
-    lectorlocal ayuda      lo que puede hacer
+    alreaidy            el estado: tu grafica, el modelo de IA y en que agentes esta activo
+    alreaidy modelo     los modelos que puedes elegir; con un nombre (auto, ninguno...), lo pone
+    alreaidy activar    lo pone en Claude Code y en Codex (en los que tengas)
+    alreaidy desactivar lo quita de ellos, sin borrar nada
+    alreaidy desinstalar  lo quita de este PC (pregunta antes)
+    alreaidy ayuda      lo que puede hacer
 
-Tambien se puede lanzar a mano:  .venv\\Scripts\\python.exe -m lectorlocal  (desde la carpeta de LectorLocal)
-Solo usa la biblioteca estandar de Python (y los modulos de LectorLocal).
+Tambien se puede lanzar a mano:  .venv\\Scripts\\python.exe -m alreaidy  (desde la carpeta de Alreaidy)
+Solo usa la biblioteca estandar de Python (y los modulos de Alreaidy).
 """
 import json
 import os
@@ -22,7 +22,7 @@ from . import grafica as analizar_grafica
 from . import instalar
 from . import ollama_local
 
-AQUI = instalar.AQUI  # la carpeta de LectorLocal (la del paquete)
+AQUI = instalar.AQUI  # la carpeta de Alreaidy (la del paquete)
 
 NOMBRE = instalar.NOMBRE
 
@@ -35,7 +35,7 @@ def _gb(valor) -> str:
 
 
 def _claude_code() -> str:
-    """Si LectorLocal esta activo en Claude Code, y con que copia."""
+    """Si Alreaidy esta activo en Claude Code, y con que copia."""
     claude = instalar._claude()
     if not claude:
         return "no instalado"
@@ -45,11 +45,11 @@ def _claude_code() -> str:
         return f"no activo ({NOMBRE} activar)"
     if instalar._registrado_igual(r.stdout, [instalar.PY_VENV, instalar.SERVIDOR]):
         return "activo"
-    return f"activo, pero con otra copia de LectorLocal ({instalar._campo(r.stdout, 'Args')})"
+    return f"activo, pero con otra copia de Alreaidy ({instalar._campo(r.stdout, 'Args')})"
 
 
 def _codex() -> str:
-    """Si LectorLocal esta activo en Codex (en su config.toml), y con que copia."""
+    """Si Alreaidy esta activo en Codex (en su config.toml), y con que copia."""
     carpeta = instalar._carpeta_codex()
     if not (shutil.which("codex") or os.path.isdir(carpeta)):
         return "no instalado"
@@ -70,14 +70,14 @@ def _codex() -> str:
         return f"desactivado ({NOMBRE} activar)"
     if os.path.normcase(os.path.abspath(servidor)) == os.path.normcase(instalar.SERVIDOR):
         return "activo"
-    return f"activo, pero con otra copia de LectorLocal ({servidor})"
+    return f"activo, pero con otra copia de Alreaidy ({servidor})"
 
 
 def _ollama() -> str:
     if ollama_local.abierto(analizar_grafica.OLLAMA):
         return "abierto"
     if ollama_local.ejecutable():
-        return "instalado y cerrado (LectorLocal lo abre solo cuando hace falta)"
+        return "instalado y cerrado (Alreaidy lo abre solo cuando hace falta)"
     return "no instalado"
 
 
@@ -90,7 +90,7 @@ def estado(argumentos=()) -> int:
     auto = elegido in (None, "", "auto")
     modelo = str(recomendado.get("modelo") if auto else elegido) if (recomendado or not auto) else ""
 
-    print(f"LectorLocal ({NOMBRE}) en {AQUI}\n")
+    print(f"Alreaidy ({NOMBRE}) en {AQUI}\n")
     if grafica:
         nivel = str(recomendado.get("motivo", "")).split(":")[0] or "?"
         print(f"  Grafica:      {grafica.get('nombre', '?')} ({_gb(grafica.get('vram_gb'))} GB): {nivel.lower()}")
@@ -116,14 +116,14 @@ def estado(argumentos=()) -> int:
     print(f"  Ollama:       {_ollama()}")
     print(f"  Claude Code:  {_claude_code()}")
     print(f"  Codex:        {_codex()}")
-    print(f"  Ajustes:      {ruta} (seccion lector)")
+    print(f"  Ajustes:      {ruta} (seccion alreaidy)")
     print(f"\nEscribe '{NOMBRE} ayuda' para ver lo que puedes hacer.")
     return 0
 
 
 def _en_agentes(activo: bool) -> int:
-    """Pone o quita LectorLocal en Claude Code y en Codex (en los que tengas)."""
-    print(f"{'Activando' if activo else 'Desactivando'} LectorLocal en tus agentes.\n\nClaude Code:")
+    """Pone o quita Alreaidy en Claude Code y en Codex (en los que tengas)."""
+    print(f"{'Activando' if activo else 'Desactivando'} Alreaidy en tus agentes.\n\nClaude Code:")
     en_claude = instalar.claude_code(titulo=False) if activo else instalar.quitar_de_claude_code()
     print("Codex:")
     en_codex = instalar.codex(activo=activo, titulo=False)
@@ -211,7 +211,7 @@ def _poner_modelo(ruta: str, nuevo: str) -> int:
     usado = str(recomendado.get("modelo", "")) if nuevo == "auto" else nuevo
     print(f"Guardado en {ruta}: modelo: {nuevo}" + (f" (ahora, {usado})" if nuevo == "auto" else "") + ".")
     if usado == analizar_grafica.SIN_IA:
-        print("LectorLocal ira sin IA: tu agente solo vera el mapa y la busqueda.")
+        print("Alreaidy ira sin IA: tu agente solo vera el mapa y la busqueda.")
     elif usado:
         completo = ollama_local.nombre_completo(usado)
         if "no sirven" in NOTAS.get(completo, ""):
@@ -224,9 +224,9 @@ def _poner_modelo(ruta: str, nuevo: str) -> int:
                 if ollama_local.abrir(base):
                     instalar.descargar_modelo(base, completo)
                 else:
-                    print("Ollama no ha arrancado: lo descargara LectorLocal solo la primera vez que lo use.")
+                    print("Ollama no ha arrancado: lo descargara Alreaidy solo la primera vez que lo use.")
             else:
-                print("Lo descargara LectorLocal solo la primera vez que lo use (mientras, avisa con ESPERA).")
+                print("Lo descargara Alreaidy solo la primera vez que lo use (mientras, avisa con ESPERA).")
     print("Abre una conversacion nueva en tu agente para que lo use.")
     return 0
 
@@ -263,7 +263,7 @@ def _borrar_modelo(modelo: str, otras: list, sin_preguntar: bool) -> None:
     if not modelo:
         print("  Esta copia no usaba ninguno.")
     elif otras:
-        print(f"  Otra copia de LectorLocal ({otras[0]}) lo sigue usando: no lo borro.")
+        print(f"  Otra copia de Alreaidy ({otras[0]}) lo sigue usando: no lo borro.")
     elif modelo not in _instalados():
         print(f"  {modelo} no estaba descargado.")
     elif _decidir(f"Borro {modelo} para liberar su espacio en disco?", True, sin_preguntar):
@@ -276,7 +276,7 @@ def _borrar_modelo(modelo: str, otras: list, sin_preguntar: bool) -> None:
 
 
 def _procesos_en(carpeta: str) -> list:
-    """Los programas que se estan ejecutando desde la carpeta (menos este): los servidores de LectorLocal
+    """Los programas que se estan ejecutando desde la carpeta (menos este): los servidores de Alreaidy
     de las conversaciones abiertas de Claude Code o Codex. Mientras sigan, la carpeta no se puede borrar."""
     orden = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | "
              "Select-Object ProcessId, Name, ExecutablePath | ConvertTo-Json -Compress")
@@ -318,7 +318,7 @@ def _borrar_carpeta() -> bool:
         print("  Es una copia de desarrollo (tiene .git): no la borro.")
         return True
     if not analizar_grafica.carpeta_propia(AQUI):  # site-packages: los paquetes de Python del usuario
-        print(f"  Se instalo con pip, asi que la quita pip:\n    \"{sys.executable}\" -m pip uninstall lectorlocal")
+        print(f"  Se instalo con pip, asi que la quita pip:\n    \"{sys.executable}\" -m pip uninstall alreaidy")
         return False
     procesos = _procesos_en(AQUI)
     if procesos:
@@ -332,11 +332,11 @@ def _borrar_carpeta() -> bool:
 
 
 def desinstalar(argumentos=()) -> int:
-    """Quita LectorLocal de este PC. Con 'si', sin preguntar (con lo de por defecto)."""
+    """Quita Alreaidy de este PC. Con 'si', sin preguntar (con lo de por defecto)."""
     sin_preguntar = (any(a.lower().lstrip("-/") == "si" for a in argumentos)
-                     or os.environ.get("LECTORLOCAL_SI") == "1")
+                     or os.environ.get("ALREAIDY_SI") == "1")
     desarrollo = os.path.exists(os.path.join(AQUI, ".git"))
-    print(f"Desinstalar LectorLocal ({NOMBRE}) de {AQUI}:\n"
+    print(f"Desinstalar Alreaidy ({NOMBRE}) de {AQUI}:\n"
           "  - lo quita de Claude Code, de Codex y del PATH (lo que sea de esta copia)\n"
           + ("  - no borra la carpeta: es una copia de desarrollo (tiene .git)\n" if desarrollo else
              "  - borra esta carpeta\n" if analizar_grafica.carpeta_propia(AQUI) else
@@ -361,17 +361,17 @@ def desinstalar(argumentos=()) -> int:
         resultados.append(instalar.desinstalar_ollama())
     else:
         print("  Lo dejo instalado.")
-    print("La carpeta de LectorLocal:")
+    print("La carpeta de Alreaidy:")
     resultados.append(_borrar_carpeta())
     if False in resultados:
         print("\nHa quedado algo por hacer: mira los mensajes de arriba.")
         return 1
-    print("\nLectorLocal desinstalado. Si tenias abierta una conversacion de tu agente, la proxima ya no lo vera.")
+    print("\nAlreaidy desinstalado. Si tenias abierta una conversacion de tu agente, la proxima ya no lo vera.")
     return 0
 
 
 def ayuda(argumentos=()) -> int:
-    print(f"{NOMBRE}: el comando de LectorLocal.\n\n"
+    print(f"{NOMBRE}: el comando de Alreaidy.\n\n"
           f"  {NOMBRE}                   el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
           f"  {NOMBRE} modelo            los modelos de IA que puedes elegir, con lo medido de cada uno\n"
           f"  {NOMBRE} modelo <nombre>   usa ese: auto (el recomendado), ninguno (sin IA) o un modelo de Ollama\n"
@@ -399,7 +399,7 @@ def main(argumentos: list) -> int:
 
 
 def principal() -> None:
-    """La entrada del comando (python -m lectorlocal, y el lectorlocal que instala pip)."""
+    """La entrada del comando (python -m alreaidy, y el alreaidy que instala pip)."""
     try:
         sys.exit(main(sys.argv[1:]))
     except KeyboardInterrupt:

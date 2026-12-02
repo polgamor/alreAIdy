@@ -1,6 +1,6 @@
 # Notas de revisión del catálogo
 
-Ejemplo inventado para las pruebas de LectorLocal: las notas de un equipo que mantiene la app de
+Ejemplo inventado para las pruebas de Alreaidy: las notas de un equipo que mantiene la app de
 préstamos de una biblioteca municipal. No es de ningún proyecto real.
 
 ## Qué se ha cambiado

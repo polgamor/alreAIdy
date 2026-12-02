@@ -1,28 +1,28 @@
-# LectorLocal: se instala con una sola linea. Abre PowerShell y pega:
+# Alreaidy: se instala con una sola linea. Abre PowerShell y pega:
 #
-#   irm https://raw.githubusercontent.com/polgamor/lectorlocal/main/instalar.ps1 | iex
+#   irm https://raw.githubusercontent.com/polgamor/alreaidy/main/instalar.ps1 | iex
 #
-# Descarga LectorLocal en tu carpeta de usuario (%LOCALAPPDATA%\LectorLocal, sin permisos de
+# Descarga Alreaidy en tu carpeta de usuario (%LOCALAPPDATA%\Alreaidy, sin permisos de
 # administrador), instala Python si no lo tienes (te pregunta antes) y ejecuta instalar.py, que hace
 # el resto: mira tu grafica, instala Ollama si falta (tambien preguntando) y descarga su modelo, lo
 # registra en Claude Code y en Codex (en los que tengas) y lo prueba. Volver a pegar la misma linea sirve para actualizarlo: tus ajustes
-# (lector.yaml) se quedan como estan.
+# (alreaidy.yaml) se quedan como estan.
 #
 # Para probar una version nueva sin tocar la instalacion que ya tienes: con otro nombre, en otra
 # carpeta y desde un zip (por ejemplo, el de git archive):
 #
-#   & .\instalar.ps1 -Nombre lectorlocal-prueba -Carpeta "$env:TEMP\LectorLocal-prueba" -Origen copia.zip
+#   & .\instalar.ps1 -Nombre alreaidy-prueba -Carpeta "$env:TEMP\Alreaidy-prueba" -Origen copia.zip
 #
 # -Si responde que si a todas las preguntas, para usarlo sin nadie delante. Escrito para Windows
 # PowerShell 5.1 (el que trae Windows) y sin acentos, para que se lea bien en cualquier consola.
 param(
-    [string]$Carpeta = (Join-Path $env:LOCALAPPDATA 'LectorLocal'),
-    [string]$Nombre = 'lectorlocal',
-    [string]$Origen = 'https://github.com/polgamor/lectorlocal/archive/refs/heads/main.zip',
+    [string]$Carpeta = (Join-Path $env:LOCALAPPDATA 'Alreaidy'),
+    [string]$Nombre = 'alreaidy',
+    [string]$Origen = 'https://github.com/polgamor/alreaidy/archive/refs/heads/main.zip',
     [switch]$Si
 )
 
-function Confirm-LectorLocal([string]$Texto, [bool]$Defecto) {
+function Confirm-Alreaidy([string]$Texto, [bool]$Defecto) {
     # Si o no. Sin nadie delante (sin consola), el defecto; con -Si, si.
     if ($Si) { return $true }
     if ([Console]::IsInputRedirected) { return $Defecto }
@@ -32,7 +32,7 @@ function Confirm-LectorLocal([string]$Texto, [bool]$Defecto) {
     return @('s', 'si', 'y', 'yes') -contains $respuesta
 }
 
-function Find-PythonLector {
+function Find-PythonAlreaidy {
     # La ruta de un Python 3.10 o mas nuevo, o $null. El 'python' de la Microsoft Store (WindowsApps)
     # no cuenta: si Python no esta instalado, solo abre la tienda.
     $ErrorActionPreference = 'SilentlyContinue'
@@ -55,33 +55,33 @@ function Find-PythonLector {
     return $null
 }
 
-function Install-LectorLocal {
+function Install-Alreaidy {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # en PowerShell 5.1, la barra de progreso hace muy lentas las descargas
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     Write-Host ''
-    Write-Host 'LectorLocal: instalacion' -ForegroundColor Cyan
-    Write-Host "  1. Descarga LectorLocal en $Carpeta"
+    Write-Host 'Alreaidy: instalacion' -ForegroundColor Cyan
+    Write-Host "  1. Descarga Alreaidy en $Carpeta"
     Write-Host '  2. Instala Python, si no lo tienes (te pregunto antes)'
     Write-Host '  3. Mira tu grafica, instala Ollama si no lo tienes (te pregunto antes) y descarga su modelo de IA'
     Write-Host '  4. Lo registra en Claude Code y en Codex (en los que tengas) y lo prueba'
     Write-Host "  5. Te deja el comando $Nombre, para ver el estado, cambiar el modelo o desinstalarlo"
     Write-Host ''
-    if (-not (Confirm-LectorLocal 'Seguimos?' $true)) { Write-Host 'Cancelado: no se ha tocado nada.'; return }
+    if (-not (Confirm-Alreaidy 'Seguimos?' $true)) { Write-Host 'Cancelado: no se ha tocado nada.'; return }
     if (Test-Path -LiteralPath (Join-Path $Carpeta '.git')) {
         Write-Host "$Carpeta es una copia de desarrollo (tiene .git): no la sobrescribo. Usa otra carpeta con -Carpeta." -ForegroundColor Yellow
         return
     }
 
-    # 1. Los archivos de LectorLocal, de GitHub o de un zip. Lo que no viene en el zip (tus ajustes,
+    # 1. Los archivos de Alreaidy, de GitHub o de un zip. Lo que no viene en el zip (tus ajustes,
     #    su entorno de Python) no se toca.
-    $temporal = Join-Path $env:TEMP ('lectorlocal-' + [guid]::NewGuid().ToString('N'))
+    $temporal = Join-Path $env:TEMP ('alreaidy-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $temporal | Out-Null
     try {
-        $zip = Join-Path $temporal 'lectorlocal.zip'
+        $zip = Join-Path $temporal 'alreaidy.zip'
         if ($Origen -match '^https?://') {
-            Write-Host 'Descargando LectorLocal ...'
+            Write-Host 'Descargando Alreaidy ...'
             Invoke-WebRequest -UseBasicParsing -Uri $Origen -OutFile $zip
         } else {
             Copy-Item -LiteralPath $Origen -Destination $zip
@@ -93,7 +93,7 @@ function Install-LectorLocal {
             $raiz = Get-ChildItem -LiteralPath $abierto -Directory | Select-Object -First 1 | ForEach-Object { $_.FullName }
         }
         if (-not $raiz -or -not (Test-Path -LiteralPath (Join-Path $raiz 'servidor_mcp.py'))) {
-            throw 'lo descargado no es LectorLocal'
+            throw 'lo descargado no es Alreaidy'
         }
         # archivo a archivo: Copy-Item -Recurse sobre carpetas que ya existen a veces anida (pruebas\pruebas)
         $raiz = (Get-Item -LiteralPath $raiz).FullName
@@ -102,9 +102,9 @@ function Install-LectorLocal {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destino) | Out-Null
             Copy-Item -LiteralPath $_.FullName -Destination $destino -Force
         }
-        Write-Host "LectorLocal esta en $Carpeta"
+        Write-Host "Alreaidy esta en $Carpeta"
     } catch {
-        Write-Host "No he podido descargar LectorLocal: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "No he podido descargar Alreaidy: $($_.Exception.Message)" -ForegroundColor Red
         Write-Host 'Comprueba tu conexion y vuelve a pegar el comando.'
         return
     } finally {
@@ -112,19 +112,19 @@ function Install-LectorLocal {
     }
 
     # 2. Python
-    $python = Find-PythonLector
+    $python = Find-PythonAlreaidy
     if (-not $python) {
-        Write-Host 'No tienes Python 3.10 o mas nuevo, y LectorLocal lo necesita.' -ForegroundColor Yellow
+        Write-Host 'No tienes Python 3.10 o mas nuevo, y Alreaidy lo necesita.' -ForegroundColor Yellow
         if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
             Write-Host 'Instalalo desde https://www.python.org/downloads/ y vuelve a pegar el comando.'
             return
         }
-        if (-not (Confirm-LectorLocal 'Lo instalo ahora con winget, el instalador de Windows (gratis, sin permisos de administrador)?' $true)) {
+        if (-not (Confirm-Alreaidy 'Lo instalo ahora con winget, el instalador de Windows (gratis, sin permisos de administrador)?' $true)) {
             Write-Host 'Sin Python no puedo seguir. Cuando lo tengas, vuelve a pegar el comando.'
             return
         }
         & winget install --exact --id Python.Python.3.13 --scope user --silent --accept-package-agreements --accept-source-agreements
-        $python = Find-PythonLector
+        $python = Find-PythonAlreaidy
         if (-not $python) {
             Write-Host 'Python se ha instalado, pero esta ventana aun no lo ve: cierrala, abre otra y vuelve a pegar el comando.' -ForegroundColor Yellow
             return
@@ -132,13 +132,13 @@ function Install-LectorLocal {
     }
 
     # 3 y 4. Lo demas lo hace instalar.py: entorno, grafica, Ollama, registro y prueba
-    $env:LECTORLOCAL_NOMBRE = $Nombre
-    if ($Si) { $env:LECTORLOCAL_SI = '1' }
+    $env:ALREAIDY_NOMBRE = $Nombre
+    if ($Si) { $env:ALREAIDY_SI = '1' }
     try {
         & $python -B (Join-Path $Carpeta 'instalar.py')
         $codigo = $LASTEXITCODE
     } finally {
-        Remove-Item Env:LECTORLOCAL_NOMBRE, Env:LECTORLOCAL_SI -ErrorAction SilentlyContinue
+        Remove-Item Env:ALREAIDY_NOMBRE, Env:ALREAIDY_SI -ErrorAction SilentlyContinue
     }
     if ($codigo -eq 0) {
         Write-Host "Para actualizarlo, vuelve a pegar el mismo comando." -ForegroundColor Cyan
@@ -147,4 +147,4 @@ function Install-LectorLocal {
     }
 }
 
-Install-LectorLocal
+Install-Alreaidy

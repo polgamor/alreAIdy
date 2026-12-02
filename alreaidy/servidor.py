@@ -1,4 +1,4 @@
-"""LectorLocal: servidor MCP para leer archivos grandes, de codigo o de texto,
+"""Alreaidy: servidor MCP para leer archivos grandes, de codigo o de texto,
 sin gastar tokens del orquestador.
 
 Reparto del trabajo:
@@ -15,17 +15,17 @@ el analisis de la grafica, Ollama con su modelo y el registro en Claude Code y e
 Despues no hay que tocar nada: si Ollama esta cerrado se abre, si falta el modelo
 se descarga, y si cambias de grafica (otro PC) se vuelve a analizar.
 
-Arranque: python -m lectorlocal.servidor (o servidor_mcp.py, en la carpeta de LectorLocal).
+Arranque: python -m alreaidy.servidor (o servidor_mcp.py, en la carpeta de Alreaidy).
 
-Modelo y ajustes: seccion 'lector' de lector.yaml (se crea solo; con Agentic OS, de
-proyecto.yaml). Donde esta, en lectorlocal.grafica.ruta_config. Se leen en cada llamada. 'auto' usa lo que
-lectorlocal.grafica recomienda para la grafica. Las variables de entorno, si las
+Modelo y ajustes: seccion 'alreaidy' de alreaidy.yaml (se crea solo; con Agentic OS, de
+proyecto.yaml). Donde esta, en alreaidy.grafica.ruta_config. Se leen en cada llamada. 'auto' usa lo que
+alreaidy.grafica recomienda para la grafica. Las variables de entorno, si las
 pones, mandan sobre el archivo:
-  LECTOR_MODELO    modelo de Ollama, o 'ninguno' para no usar la IA
-  LECTOR_NUM_CTX   ventana del modelo, en tokens
-  LECTOR_PARALELO  bloques que se le piden a Ollama a la vez (1; mas solo sirve con OLLAMA_NUM_PARALLEL)
-  LECTOR_OLLAMA    direccion de Ollama (http://127.0.0.1:11434)
-  LECTOR_TIMEOUT   segundos maximos por llamada a Ollama (600)
+  ALREAIDY_MODELO    modelo de Ollama, o 'ninguno' para no usar la IA
+  ALREAIDY_NUM_CTX   ventana del modelo, en tokens
+  ALREAIDY_PARALELO  bloques que se le piden a Ollama a la vez (1; mas solo sirve con OLLAMA_NUM_PARALLEL)
+  ALREAIDY_OLLAMA    direccion de Ollama (http://127.0.0.1:11434)
+  ALREAIDY_TIMEOUT   segundos maximos por llamada a Ollama (600)
 """
 import ast
 import json
@@ -52,15 +52,15 @@ except ImportError:
                         "(hace falta una 1.x desde la 1.2, o una 2.x)")
         except importlib.metadata.PackageNotFoundError:
             problema = "a este Python le falta el paquete mcp"
-        sys.exit(f"LectorLocal: {problema}. Ejecuta instalar.bat (o python instalar.py) en la carpeta "
-                 "de LectorLocal: lo deja bien.")
+        sys.exit(f"Alreaidy: {problema}. Ejecuta instalar.bat (o python instalar.py) en la carpeta "
+                 "de Alreaidy: lo deja bien.")
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de LectorLocal (la del paquete)
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
 
 
 def _comando(carpeta: str = RAIZ) -> str:
-    """Como ejecutar el comando lectorlocal de esta copia, con su ruta entera: la terminal del agente
-    hereda el PATH de cuando se abrio, y si LectorLocal se instalo despues, no lo encontraria por su nombre.
+    """Como ejecutar el comando alreaidy de esta copia, con su ruta entera: la terminal del agente
+    hereda el PATH de cuando se abrio, y si Alreaidy se instalo despues, no lo encontraria por su nombre.
     El instalador lo deja en bin\\<nombre>.cmd; sin el (una copia de desarrollo), con su Python."""
     carpeta_bin = os.path.join(carpeta, "bin")
     try:
@@ -69,20 +69,20 @@ def _comando(carpeta: str = RAIZ) -> str:
         comandos = []
     if comandos:
         return f'"{os.path.join(carpeta_bin, comandos[0])}"'
-    return f'"{os.path.join(carpeta, ".venv", "Scripts", "python.exe")}" "{os.path.join(carpeta, "lectorlocal")}"'
+    return f'"{os.path.join(carpeta, ".venv", "Scripts", "python.exe")}" "{os.path.join(carpeta, "alreaidy")}"'
 
 
 def _instrucciones() -> str:
-    """Lo que el agente lee de LectorLocal al conectarse (Claude Code y Codex lo meten en su contexto): como
+    """Lo que el agente lee de Alreaidy al conectarse (Claude Code y Codex lo meten en su contexto): como
     usarlo y como cambiar sus ajustes si el usuario se lo pide. Corto: va en todas las conversaciones."""
-    return ("LectorLocal lee archivos grandes por ti sin gastar tokens: empieza por mapa_archivo (el indice) y "
+    return ("Alreaidy lee archivos grandes por ti sin gastar tokens: empieza por mapa_archivo (el indice) y "
             "buscar_en_archivo (exacto); no usan IA y van al instante. Si el usuario te pide cambiar sus ajustes, "
             f"ejecuta en la terminal {_comando()} seguido de: nada (el estado), modelo auto|ninguno|<modelo de "
             "Ollama>, desactivar, activar, o desinstalar si (solo si pide desinstalarlo). El modelo cambia desde la "
             "siguiente llamada; lo demas, desde la siguiente conversacion.")
 
 
-mcp = MCPServer("LectorLocal", instructions=_instrucciones())
+mcp = MCPServer("Alreaidy", instructions=_instrucciones())
 
 
 def _entero(valor, defecto: int) -> int:
@@ -94,9 +94,9 @@ def _entero(valor, defecto: int) -> int:
 
 # 127.0.0.1 y no localhost: en Windows, localhost prueba antes IPv6 (::1), donde Ollama no escucha, y cada
 # llamada esperaba 2 s a que fallara (medido el 29-11-2026).
-OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
-# Un LECTOR_TIMEOUT mal puesto (texto, vacio, 0 o negativo) no puede dejar el servidor sin arrancar.
-TIMEOUT = _entero(os.environ.get("LECTOR_TIMEOUT"), 600)
+OLLAMA = os.environ.get("ALREAIDY_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
+# Un ALREAIDY_TIMEOUT mal puesto (texto, vacio, 0 o negativo) no puede dejar el servidor sin arrancar.
+TIMEOUT = _entero(os.environ.get("ALREAIDY_TIMEOUT"), 600)
 if TIMEOUT <= 0:
     TIMEOUT = 600
 # Modelo, ventana y bloques a la vez: salen de proyecto.yaml en cada llamada (ver
@@ -145,7 +145,7 @@ LEER_RANGO = "en Claude Code, con Read y offset/limit; en Codex, con un comando 
 Entrada = namedtuple("Entrada", "ini fin nivel texto")  # una parte del mapa; lineas desde 1
 
 
-class ErrorLector(Exception):
+class ErrorAlreaidy(Exception):
     """Fallo que se le explica al orquestador como 'ERROR: ...'."""
 
 
@@ -184,30 +184,30 @@ def _leer(ruta: str):
         ruta = ruta[1:-1]
     ruta = os.path.abspath(os.path.expanduser(ruta))
     if os.path.isdir(ruta):
-        raise ErrorLector(f"{ruta} es una carpeta: pasa la ruta de uno de sus archivos")
+        raise ErrorAlreaidy(f"{ruta} es una carpeta: pasa la ruta de uno de sus archivos")
     if not os.path.isfile(ruta):
-        raise ErrorLector(f"no existe el archivo {ruta} (pasa la ruta completa)")
+        raise ErrorAlreaidy(f"no existe el archivo {ruta} (pasa la ruta completa)")
     try:
         estado = os.stat(ruta)  # antes de leer: si el archivo cambia mientras, la firma es la de antes
         tamano = estado.st_size
         if tamano > MAX_BYTES:
-            raise ErrorLector(f"{ruta} ocupa {tamano // 2**20} MB y el tope es {MAX_BYTES // 2**20} MB")
+            raise ErrorAlreaidy(f"{ruta} ocupa {tamano // 2**20} MB y el tope es {MAX_BYTES // 2**20} MB")
         with open(ruta, "rb") as f:
             datos = f.read()
         _firmas[ruta] = (estado.st_size, estado.st_mtime_ns)
     except PermissionError:
-        raise ErrorLector(f"no puedo abrir {ruta}: no hay permiso para leerlo, o otro programa lo tiene bloqueado")
+        raise ErrorAlreaidy(f"no puedo abrir {ruta}: no hay permiso para leerlo, o otro programa lo tiene bloqueado")
     except OSError as e:
-        raise ErrorLector(f"no puedo leer {ruta} ({e.strerror or e})")
+        raise ErrorAlreaidy(f"no puedo leer {ruta} ({e.strerror or e})")
     if datos.startswith(b"%PDF-"):
         # Todos los PDF empiezan asi. Se mira aparte porque algunos llevan delante mucho texto (sus metadatos) y
         # en los primeros 8 KB no hay ningun caracter nulo: se tomarian por texto y la IA leeria basura.
-        raise ErrorLector(f"{ruta} es un PDF: pasalo antes a texto (con pdftotext, por ejemplo) y lee ese texto")
+        raise ErrorAlreaidy(f"{ruta} es un PDF: pasalo antes a texto (con pdftotext, por ejemplo) y lee ese texto")
     if datos.startswith((b"\xff\xfe", b"\xfe\xff")):
         # UTF-16: por ejemplo, lo que escribe '>' en Windows PowerShell 5.1
         texto, codificacion = datos.decode("utf-16", errors="replace"), "utf-16"
     elif b"\x00" in datos[:8192]:
-        raise ErrorLector(
+        raise ErrorAlreaidy(
             f"{ruta} parece un archivo binario: pasalo antes a texto "
             "(un PDF, por ejemplo, con pdftotext)"
         )
@@ -224,7 +224,7 @@ def _leer(ruta: str):
         lineas.pop()
     lineas = [l[:-1] if l.endswith("\r") else l for l in lineas]
     if not any(l.strip() for l in lineas):
-        raise ErrorLector(f"el archivo {ruta} esta vacio")
+        raise ErrorAlreaidy(f"el archivo {ruta} esta vacio")
     return ruta, lineas, codificacion
 
 
@@ -710,11 +710,11 @@ from . import grafica as grafica_local  # noqa: E402
 from . import ollama_local  # noqa: E402
 
 
-class Preparando(ErrorLector):
-    """LectorLocal aun se esta poniendo a punto (descargando su modelo): se avisa, no es un fallo."""
+class Preparando(ErrorAlreaidy):
+    """Alreaidy aun se esta poniendo a punto (descargando su modelo): se avisa, no es un fallo."""
 
 
-def _fallo(e: ErrorLector) -> str:
+def _fallo(e: ErrorAlreaidy) -> str:
     return f"{'ESPERA' if isinstance(e, Preparando) else 'ERROR'}: {e}"
 
 
@@ -724,7 +724,7 @@ _descarga = {}     # el modelo que se esta bajando: modelo, estado, porcentaje, 
 
 def _reanalizar_si_hace_falta(ruta: str, seccion: dict) -> None:
     """Vuelve a analizar la grafica y guarda la recomendacion si no la hay, si es de una version anterior
-    de LectorLocal (sin 'nivel') o si la grafica ha cambiado (otro PC)."""
+    de Alreaidy (sin 'nivel') o si la grafica ha cambiado (otro PC)."""
     try:
         actual = grafica_local.detectar_grafica()
         recomendado = seccion.get("recomendado")
@@ -740,8 +740,8 @@ def _ia_activada() -> bool:
     elegido un modelo a mano. Sin IA, el agente solo ve mapa_archivo y buscar_en_archivo. Se mira al arrancar;
     si la recomendacion era sin IA, se vuelve a analizar antes, por si ahora la grafica es otra."""
     global _revisada
-    if os.environ.get("LECTOR_MODELO"):
-        return os.environ["LECTOR_MODELO"] != SIN_IA
+    if os.environ.get("ALREAIDY_MODELO"):
+        return os.environ["ALREAIDY_MODELO"] != SIN_IA
     if grafica_local is None:
         return True
     ruta = grafica_local.ruta_config()
@@ -779,8 +779,8 @@ def _descargar_en_segundo_plano(modelo: str) -> None:
 def _preparar() -> None:
     """Deja todo listo para una herramienta con IA, sin que nadie toque nada:
       1. Ajustes: si no hay recomendacion, o si la grafica ha cambiado (otro PC), se analiza
-         y se guarda (en proyecto.yaml con Agentic OS; si no, en lector.yaml).
-      2. Modelo y ventana: manda la variable de entorno (LECTOR_MODELO...), luego lo elegido en el
+         y se guarda (en proyecto.yaml con Agentic OS; si no, en alreaidy.yaml).
+      2. Modelo y ventana: manda la variable de entorno (ALREAIDY_MODELO...), luego lo elegido en el
          archivo y, donde diga 'auto', lo recomendado. Con el modelo recomendado, tambien cuantas de
          sus capas van a la grafica (el resto, al procesador).
       3. Ollama: si esta instalado pero cerrado, se abre.
@@ -804,9 +804,9 @@ def _preparar() -> None:
             return valor
         return recomendado.get(clave) or defecto
 
-    MODELO = str(elegir("LECTOR_MODELO", "modelo", "qwen2.5-coder:7b"))
-    NUM_CTX = max(2048, _entero(elegir("LECTOR_NUM_CTX", "num_ctx", 8192), 8192))
-    PARALELO = max(1, _entero(elegir("LECTOR_PARALELO", "paralelo", 1), 1))
+    MODELO = str(elegir("ALREAIDY_MODELO", "modelo", "qwen2.5-coder:7b"))
+    NUM_CTX = max(2048, _entero(elegir("ALREAIDY_NUM_CTX", "num_ctx", 8192), 8192))
+    PARALELO = max(1, _entero(elegir("ALREAIDY_PARALELO", "paralelo", 1), 1))
     CHARS_POR_BLOQUE = max(4000, (NUM_CTX - NUM_PREDICT_FINAL - 512) * 2)
     # Las capas en la grafica se calcularon para el modelo recomendado; con otro elegido a mano, decide Ollama
     capas = recomendado.get("capas_grafica")
@@ -818,19 +818,19 @@ def _preparar() -> None:
     elif grafica_local and recomendado.get("nivel") == "sin_ia":  # IA elegida a mano sin grafica que llegue
         LENTITUD, GRAFICA_ESPERADA = grafica_local.lentitud(0), 0.0
     if MODELO == SIN_IA:
-        raise ErrorLector("la IA de LectorLocal esta desactivada en este PC (modelo: ninguno), asi que solo funcionan "
+        raise ErrorAlreaidy("la IA de Alreaidy esta desactivada en este PC (modelo: ninguno), asi que solo funcionan "
                           "mapa_archivo y buscar_en_archivo. Para activarla, pon el nombre de un modelo en "
-                          f"{grafica_local.ruta_config() if grafica_local else 'lector.yaml'} (seccion lector) y abre "
+                          f"{grafica_local.ruta_config() if grafica_local else 'alreaidy.yaml'} (seccion alreaidy) y abre "
                           "una conversacion nueva.")
 
     if ollama_local is None:
         return
     if not ollama_local.abierto(OLLAMA):
         if ollama_local.ejecutable() is None:
-            raise ErrorLector(f"Ollama no esta instalado en este PC y hace falta para las herramientas con IA: "
+            raise ErrorAlreaidy(f"Ollama no esta instalado en este PC y hace falta para las herramientas con IA: "
                               f"descargalo de {ollama_local.DESCARGA}. mapa_archivo y buscar_en_archivo funcionan sin el.")
         if not ollama_local.abrir(OLLAMA):
-            raise ErrorLector("Ollama esta instalado pero no ha arrancado en 30 s: abrelo desde el menu Inicio "
+            raise ErrorAlreaidy("Ollama esta instalado pero no ha arrancado en 30 s: abrelo desde el menu Inicio "
                               "y vuelve a probar.")
     modelo = ollama_local.nombre_completo(MODELO)
     if modelo in ollama_local.modelos(OLLAMA):
@@ -839,9 +839,9 @@ def _preparar() -> None:
     if _descarga.get("error"):
         error = _descarga.get("error")
         _descarga.clear()  # la siguiente llamada lo reintenta
-        raise ErrorLector(f"no se ha podido descargar el modelo {modelo}: {error}")
+        raise ErrorAlreaidy(f"no se ha podido descargar el modelo {modelo}: {error}")
     avance = f"{_descarga['porcentaje']} %" if _descarga.get("porcentaje") is not None else _descarga.get("estado")
-    raise Preparando(f"LectorLocal esta descargando su modelo de IA ({modelo}: {avance}). Solo pasa la primera vez "
+    raise Preparando(f"Alreaidy esta descargando su modelo de IA ({modelo}: {avance}). Solo pasa la primera vez "
                      "y tarda unos minutos: vuelve a probar en un rato. Mientras, mapa_archivo y buscar_en_archivo "
                      "funcionan sin IA.")
 
@@ -857,13 +857,13 @@ def _post(ruta: str, datos: dict) -> dict:
     except urllib.error.HTTPError as e:
         detalle = e.read().decode("utf-8", "replace")[:300]
         if e.code == 404 and "not found" in detalle:
-            raise ErrorLector(
+            raise ErrorAlreaidy(
                 f"Ollama no tiene el modelo {MODELO}: ejecuta 'ollama pull {MODELO}' "
-                "o elige otro con la variable LECTOR_MODELO"
+                "o elige otro con la variable ALREAIDY_MODELO"
             )
-        raise ErrorLector(f"Ollama respondio {e.code}: {detalle}")
+        raise ErrorAlreaidy(f"Ollama respondio {e.code}: {detalle}")
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        raise ErrorLector(f"no se pudo hablar con Ollama en {OLLAMA} ({e}): comprueba que esta abierto")
+        raise ErrorAlreaidy(f"no se pudo hablar con Ollama en {OLLAMA} ({e}): comprueba que esta abierto")
 
 
 def _llamar(prompt: str, num_predict: int, final: bool = False) -> str:
@@ -890,9 +890,9 @@ def _llamar(prompt: str, num_predict: int, final: bool = False) -> str:
         datos["prompt"] = f"(ref {uuid.uuid4().hex[:8]})\n{prompt}"
         cuerpo = _post("/api/generate", datos)
         if cuerpo.get("prompt_eval_count", 0) < len(prompt) / 6:
-            raise ErrorLector(
+            raise ErrorAlreaidy(
                 f"Ollama corto el texto: leyo {cuerpo.get('prompt_eval_count', 0)} tokens de un prompt "
-                f"de {len(prompt)} caracteres con num_ctx={NUM_CTX}. Sube LECTOR_NUM_CTX."
+                f"de {len(prompt)} caracteres con num_ctx={NUM_CTX}. Sube ALREAIDY_NUM_CTX."
             )
     respuesta = cuerpo.get("response", "").strip()
     if cuerpo.get("done_reason") == "length":
@@ -1027,7 +1027,7 @@ def mapa_archivo(ruta: str) -> str:
         filas = [f"{_rango(e.ini, e.fin):<{ancho}}{'  ' * e.nivel}{e.texto}" for e in mostrar]
         return (f"{cabecera}\n\nMapa{nota}:\n" + "\n".join(filas)
                 + f"\n\nLee solo el rango que necesites en vez del archivo entero ({LEER_RANGO}).")
-    except ErrorLector as e:
+    except ErrorAlreaidy as e:
         return _fallo(e)
 
 
@@ -1071,7 +1071,7 @@ def buscar_en_archivo(
             for n in range(a, b + 1):
                 salida.append(f"{'>' if n in marcadas else ' '}{n}| {_recorte(lineas[n - 1], regex)}")
         return "\n".join(salida)
-    except ErrorLector as e:
+    except ErrorAlreaidy as e:
         return _fallo(e)
 
 
@@ -1199,7 +1199,7 @@ def localizar_en_archivo(ruta: str, pregunta: str, filtro: str = "",
             salida += (f"\n\n[AVISO: se llego al tope de salida. Rangos sin mostrar (leelos aparte, {LEER_RANGO}): "
                        + ", ".join(pendientes) + "]")
         return salida + aviso_grafica
-    except ErrorLector as e:
+    except ErrorAlreaidy as e:
         return _fallo(e)
 
 
@@ -1428,7 +1428,7 @@ def preguntar_a_archivo(ruta: str, pregunta: str, leer_todo: bool = False) -> st
                        "Pregunta algo mas concreto o lee ese tramo.]")
         return (salida + "\n\nLas citas [L..] son comprobables: lee esas lineas antes de dar algo importante por bueno."
                 + aviso_grafica)
-    except ErrorLector as e:
+    except ErrorAlreaidy as e:
         return _fallo(e)
 
 

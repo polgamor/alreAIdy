@@ -2,7 +2,7 @@
   "name": "biblioteca-prestamos",
   "version": "1.4.0",
   "private": true,
-  "description": "App de préstamos de una biblioteca municipal (ejemplo inventado para las pruebas de LectorLocal)",
+  "description": "App de préstamos de una biblioteca municipal (ejemplo inventado para las pruebas de Alreaidy)",
   "type": "module",
   "scripts": {
     "dev": "vite",

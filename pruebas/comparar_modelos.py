@@ -6,7 +6,7 @@
 # Cada variante es modelo/bloques a la vez, y opcionalmente /capas: cuantas capas del modelo van a la grafica
 # (el resto, al procesador; 0 = todo en el procesador, como en un PC sin grafica). Por ejemplo,
 # qwen2.5-coder:7b/1/14 pone 14 de sus 28 capas en la grafica. Antes de cada variante se vacia la grafica.
-# La ventana se cambia con LECTOR_NUM_CTX (p. ej. 4096).
+# La ventana se cambia con ALREAIDY_NUM_CTX (p. ej. 4096).
 #
 # Medido el 30-11-2026 (RTX 5050 de 8 GB, i5-14500HX, 16 GB de RAM, Ollama 0.40.5), los 4 casos. Las del
 # 29-11 llevaban 2 s de mas en cada llamada (Ollama por localhost). El tiempo de una misma variante cambia de
@@ -93,7 +93,7 @@ _post_de_verdad = s._post
 
 
 def medir(modelo, paralelo, capas=None):
-    os.environ["LECTOR_MODELO"], os.environ["LECTOR_PARALELO"] = modelo, str(paralelo)
+    os.environ["ALREAIDY_MODELO"], os.environ["ALREAIDY_PARALELO"] = modelo, str(paralelo)
 
     def post(ruta, datos):  # las capas en la grafica van en cada llamada al modelo (num_gpu de Ollama)
         if capas is not None and ruta == "/api/generate":

@@ -4,7 +4,7 @@ __pycache__/
 *.pyc
 
 # Ajustes de cada PC: se crean solos al instalar
-lector.yaml
+alreaidy.yaml
 *.tmp
 
 # Copias de versiones anteriores: ahora las guarda git
@@ -19,7 +19,7 @@ CLAUDE.md
 carga_masiva.txt
 
 assets/
-# El comando lectorlocal: lo crea el instalador en cada PC
+# El comando alreaidy: lo crea el instalador en cada PC
 bin/
 
 # Lo que genera construir el paquete (pip install ., python -m build)

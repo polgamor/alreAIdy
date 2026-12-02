@@ -1,10 +1,10 @@
-"""Instala LectorLocal de una vez: doble clic en instalar.bat, o, en la carpeta de LectorLocal,
+"""Instala Alreaidy de una vez: doble clic en instalar.bat, o, en la carpeta de Alreaidy,
 
     python instalar.py
 
 Por orden: el entorno de Python con el paquete mcp, el analisis de la grafica, Ollama
 con su modelo, el registro en Claude Code y en Codex (en los que tengas, para todos tus
-proyectos), el comando lectorlocal y una prueba final.
+proyectos), el comando alreaidy y una prueba final.
 Se puede repetir sin miedo, por ejemplo al cambiar de PC: lo que ya esta hecho se salta.
 Solo usa la biblioteca estandar de Python (se ejecuta antes de que exista el entorno con mcp).
 """
@@ -18,17 +18,17 @@ import tempfile
 import threading
 import urllib.request
 
-AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de LectorLocal (la del paquete)
-SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")  # lo que se registra en los agentes: arranca lectorlocal.servidor
+AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
+SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")  # lo que se registra en los agentes: arranca alreaidy.servidor
 VENV = os.path.join(AQUI, ".venv")
 PY_VENV = os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
 
 
 def _nombre() -> str:
-    """El nombre con el que se registra: 'lectorlocal', u otro con LECTORLOCAL_NOMBRE, para probar una
+    """El nombre con el que se registra: 'alreaidy', u otro con ALREAIDY_NOMBRE, para probar una
     instalacion nueva sin tocar la que ya hay. Solo letras, numeros, '-' y '_'."""
-    nombre = os.environ.get("LECTORLOCAL_NOMBRE", "").strip()
-    return nombre if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", nombre) else "lectorlocal"
+    nombre = os.environ.get("ALREAIDY_NOMBRE", "").strip()
+    return nombre if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", nombre) else "alreaidy"
 
 
 NOMBRE = _nombre()
@@ -39,8 +39,8 @@ MCP_COMPATIBLE = "mcp>=1.2,<3"
 # archivo grande tarda minutos: se le da media hora.
 CODEX_ESPERA_SEG = 1800
 OLLAMA_INSTALADOR = "https://ollama.com/download/OllamaSetup.exe"  # el oficial: se instala sin administrador
-INICIO_CODEX = f"# >>> LectorLocal ({NOMBRE}): lo escribe su instalador y lo rehace cada vez que se instala"
-FIN_CODEX = f"# <<< LectorLocal ({NOMBRE})"
+INICIO_CODEX = f"# >>> Alreaidy ({NOMBRE}): lo escribe su instalador y lo rehace cada vez que se instala"
+FIN_CODEX = f"# <<< Alreaidy ({NOMBRE})"
 PASOS = 7
 
 from . import grafica as analizar_grafica  # noqa: E402
@@ -103,7 +103,7 @@ def _descargar_archivo(url: str, destino: str) -> None:
 def instalar_ollama(modelo: str) -> bool:
     """Si la persona quiere, descarga el instalador oficial de Ollama y lo instala en su usuario, sin
     ventanas ni permisos de administrador (es lo que hace el propio Ollama al actualizarse). Sin
-    nadie delante no se instala nada, salvo con LECTORLOCAL_SI=1 (el -Si del comando)."""
+    nadie delante no se instala nada, salvo con ALREAIDY_SI=1 (el -Si del comando)."""
     if os.name != "nt":
         print(f"  Ollama no esta instalado: instalalo desde {ollama_local.DESCARGA} y vuelve a ejecutar el instalador.")
         return False
@@ -113,10 +113,10 @@ def instalar_ollama(modelo: str) -> bool:
     print("  usuario, sin permisos de administrador" + (f", y ocupa unos {analizar_grafica._gb(tamano / 2**30)} GB" if tamano else "")
           + "." + (f" Despues se descarga su modelo, {modelo}, de {analizar_grafica._gb(pesos)} GB." if pesos else ""))
     if not preguntar("Instalo Ollama ahora?", True, sin_consola=False):
-        print("  No lo instalo. LectorLocal funciona igual con mapa_archivo y buscar_en_archivo (sin IA); para la IA,")
+        print("  No lo instalo. Alreaidy funciona igual con mapa_archivo y buscar_en_archivo (sin IA); para la IA,")
         print("  vuelve a ejecutar el instalador cuando quieras.")
         return False
-    destino = os.path.join(tempfile.gettempdir(), "OllamaSetup-lectorlocal.exe")
+    destino = os.path.join(tempfile.gettempdir(), "OllamaSetup-alreaidy.exe")
     try:
         if tamano and shutil.disk_usage(tempfile.gettempdir()).free < tamano * 3:
             raise RuntimeError(f"no hay sitio en el disco: hacen falta unos {analizar_grafica._gb(tamano * 3 / 2**30)} GB libres")
@@ -147,7 +147,7 @@ def ollama(recomendado: dict) -> None:
     elegido = str(eleccion if eleccion not in (None, "", "auto") else recomendado["modelo"])
     if elegido == analizar_grafica.SIN_IA:
         print("  Sin IA: tu grafica no llega al minimo, asi que no instalo Ollama ni descargo el modelo (unos 7 GB")
-        print("  menos). LectorLocal funciona con mapa_archivo y buscar_en_archivo. Si quieres la IA igualmente (ira")
+        print("  menos). Alreaidy funciona con mapa_archivo y buscar_en_archivo. Si quieres la IA igualmente (ira")
         print(f"  lenta), escribe '{NOMBRE} modelo {analizar_grafica.MODELO_IA}' en una ventana nueva.")
         return
     modelo = ollama_local.nombre_completo(elegido)
@@ -175,14 +175,14 @@ def descargar_modelo(base: str, modelo: str) -> bool:
         print(f"\r  {modelo} descargado.{' ' * 30}")
         return True
     except Exception as e:
-        print(f"\n  No se ha podido descargar ({e}). LectorLocal lo intentara solo la proxima vez que lo use tu agente.")
+        print(f"\n  No se ha podido descargar ({e}). Alreaidy lo intentara solo la proxima vez que lo use tu agente.")
         return False
 
 
 def preguntar(texto: str, defecto: bool, sin_consola=None) -> bool:
     """Si o no; defecto es lo que vale si se pulsa Enter. Sin nadie delante (sin consola) vale sin_consola
-    (si no se dice, el defecto), salvo con LECTORLOCAL_SI=1, que es si."""
-    if os.environ.get("LECTORLOCAL_SI") == "1":
+    (si no se dice, el defecto), salvo con ALREAIDY_SI=1, que es si."""
+    if os.environ.get("ALREAIDY_SI") == "1":
         return True
     nadie = defecto if sin_consola is None else sin_consola
     if not sys.stdin or not sys.stdin.isatty():
@@ -195,7 +195,7 @@ def preguntar(texto: str, defecto: bool, sin_consola=None) -> bool:
 
 
 def _otra_instalacion(servidor: str):
-    """Si el servidor registrado es de otra carpeta de LectorLocal que sigue existiendo (por ejemplo, la
+    """Si el servidor registrado es de otra carpeta de Alreaidy que sigue existiendo (por ejemplo, la
     de desarrollo), esa carpeta: no se cambia sin preguntar. Si es esta, o ya no existe, None."""
     servidor = (servidor or "").strip().strip('"')
     if not servidor:
@@ -243,7 +243,7 @@ def _mcp_claude(claude: str, *args):
 
 def claude_code(titulo: bool = True):
     """True si queda registrado, False si no se ha podido y None si no tienes Claude Code. Sin titulo, para el
-    comando lectorlocal (activar)."""
+    comando alreaidy (activar)."""
     if titulo:
         paso(4, "Registro en Claude Code, para todos tus proyectos")
     orden = [PY_VENV, SERVIDOR]
@@ -274,9 +274,9 @@ def claude_code(titulo: bool = True):
 
 
 def quitar_de_claude_code(solo_esta: bool = False):
-    """Quita LectorLocal de Claude Code (lectorlocal desactivar y desinstalar). True si queda quitado (o no
+    """Quita Alreaidy de Claude Code (alreaidy desactivar y desinstalar). True si queda quitado (o no
     estaba), False si no se ha podido y None si no tienes Claude Code. Con solo_esta (desinstalar), si el
-    registrado es otra copia de LectorLocal que sigue existiendo, no lo toca."""
+    registrado es otra copia de Alreaidy que sigue existiendo, no lo toca."""
     claude = _claude()
     if not claude:
         print("  No tienes Claude Code (o no encuentro el comando claude).")
@@ -287,7 +287,7 @@ def quitar_de_claude_code(solo_esta: bool = False):
         return True
     otra = _otra_instalacion(_campo(actual.stdout, "Args")) if solo_esta else None
     if otra:
-        print(f"  El registrado es el de otra copia de LectorLocal ({otra}): no lo toco.")
+        print(f"  El registrado es el de otra copia de Alreaidy ({otra}): no lo toco.")
         return True
     r = _mcp_claude(claude, "remove", NOMBRE, "--scope", "user")
     if r.returncode != 0:
@@ -318,21 +318,21 @@ def bloque_codex(activo: bool = True) -> list:
 
 
 def config_codex(texto: str, activo: bool = True) -> str:
-    """El config.toml de Codex con LectorLocal registrado (activo o con enabled = false). Quita el bloque de
-    una instalacion anterior y cualquier tabla [mcp_servers.lectorlocal] puesta a mano (dos tablas con el
+    """El config.toml de Codex con Alreaidy registrado (activo o con enabled = false). Quita el bloque de
+    una instalacion anterior y cualquier tabla [mcp_servers.alreaidy] puesta a mano (dos tablas con el
     mismo nombre rompen el archivo) y pone el bloque al final. Lo demas queda tal cual, con sus saltos de linea."""
-    lineas, salto = _sin_lectorlocal(texto)
+    lineas, salto = _sin_alreaidy(texto)
     return salto.join(lineas + ([""] if lineas else []) + bloque_codex(activo)) + salto
 
 
 def config_codex_sin(texto: str) -> str:
-    """El config.toml de Codex sin LectorLocal (desinstalar): lo demas queda tal cual."""
-    lineas, salto = _sin_lectorlocal(texto)
+    """El config.toml de Codex sin Alreaidy (desinstalar): lo demas queda tal cual."""
+    lineas, salto = _sin_alreaidy(texto)
     return salto.join(lineas) + (salto if lineas else "")
 
 
-def _sin_lectorlocal(texto: str):
-    """Las lineas del config.toml sin el bloque de LectorLocal ni tablas [mcp_servers.lectorlocal] puestas a
+def _sin_alreaidy(texto: str):
+    """Las lineas del config.toml sin el bloque de Alreaidy ni tablas [mcp_servers.alreaidy] puestas a
     mano, sin lineas en blanco al final; y el salto de linea que usa el archivo."""
     salto = "\r\n" if "\r\n" in texto else "\n"
     tabla = re.compile(rf"^\s*\[\s*mcp_servers\s*\.\s*[\"']?{NOMBRE}[\"']?\s*[.\]]")
@@ -379,7 +379,7 @@ def codex(activo: bool = True, titulo: bool = True):
     """True si queda registrado (o, con activo=False, desactivado), False si no se ha podido y None si no
     tienes Codex. Se escribe en su config.toml porque 'codex mcp add' no deja poner el tiempo de espera.
     Desactivado = el mismo bloque con enabled = false: Codex lo salta sin perder nada. Sin titulo, para el
-    comando lectorlocal."""
+    comando alreaidy."""
     if titulo:
         paso(5, "Registro en Codex, para todos tus proyectos")
     carpeta = _carpeta_codex()
@@ -416,7 +416,7 @@ def codex(activo: bool = True, titulo: bool = True):
         print(f"  No he podido registrarlo sin estropear {ruta} ({error}). Anade esto al final a mano:\n{a_mano}")
         return False
     os.makedirs(carpeta, exist_ok=True)
-    copia = ruta + ".antes-de-lectorlocal"
+    copia = ruta + ".antes-de-alreaidy"
     if antes and not os.path.exists(copia):  # la primera vez, una copia de como estaba
         with open(copia, "w", encoding="utf-8", newline="") as f:
             f.write(antes)
@@ -431,20 +431,20 @@ def codex(activo: bool = True, titulo: bool = True):
     return True
 
 
-# ---------------------------------------------------------------- el comando lectorlocal
+# ---------------------------------------------------------------- el comando alreaidy
 
 def escribir_comando(carpeta: str = AQUI) -> str:
-    """Crea bin\\<nombre>.cmd en la carpeta de LectorLocal: lanza el paquete lectorlocal (su __main__) con su
+    """Crea bin\\<nombre>.cmd en la carpeta de Alreaidy: lanza el paquete alreaidy (su __main__) con su
     Python. Devuelve la carpeta bin, que es la que va al PATH (solo ella: el resto de archivos no son comandos)."""
     carpeta_bin = os.path.join(carpeta, "bin")
     os.makedirs(carpeta_bin, exist_ok=True)
     with open(os.path.join(carpeta_bin, f"{NOMBRE}.cmd"), "w", encoding="ascii", newline="\r\n") as f:
         f.write("@echo off\n"
-                f"rem LectorLocal: lo escribe su instalador. Escribe '{NOMBRE} ayuda' para ver lo que hace.\n"
+                f"rem Alreaidy: lo escribe su instalador. Escribe '{NOMBRE} ayuda' para ver lo que hace.\n"
                 "setlocal\n"
-                f"set LECTORLOCAL_NOMBRE={NOMBRE}\n"
+                f"set ALREAIDY_NOMBRE={NOMBRE}\n"
                 "rem '& exit /b' en la misma linea: tras desinstalar, este archivo ya no existe y cmd no lo relee.\n"
-                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal" %* & exit /b\n')
+                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\alreaidy" %* & exit /b\n')
     return carpeta_bin
 
 
@@ -469,12 +469,12 @@ def path_sin(path: str, carpeta: str) -> str:
 
 
 def _otro_comando(path: str, carpeta_bin: str):
-    """La carpeta bin de otra instalacion de LectorLocal que ya pone este mismo comando en el PATH, o None."""
+    """La carpeta bin de otra instalacion de Alreaidy que ya pone este mismo comando en el PATH, o None."""
     for entrada in path.split(";") if path else []:
         entrada = os.path.expandvars(entrada.strip().strip('"'))
         if (entrada and not _misma_carpeta(entrada, carpeta_bin)
                 and os.path.isfile(os.path.join(entrada, f"{NOMBRE}.cmd"))
-                and os.path.isfile(os.path.join(entrada, os.pardir, "lectorlocal", "__init__.py"))):
+                and os.path.isfile(os.path.join(entrada, os.pardir, "alreaidy", "__init__.py"))):
             return os.path.abspath(entrada)
     return None
 
@@ -504,7 +504,7 @@ def _guardar_path_usuario(valor: str, tipo: int) -> None:
 
 
 def comando() -> bool:
-    """El comando lectorlocal en el PATH de tu usuario. True si queda puesto (o ya lo estaba)."""
+    """El comando alreaidy en el PATH de tu usuario. True si queda puesto (o ya lo estaba)."""
     paso(6, f"El comando {NOMBRE}: el estado, cambiar ajustes o desinstalarlo")
     carpeta_bin = escribir_comando()
     if os.name != "nt":
@@ -535,7 +535,7 @@ def comando() -> bool:
     return True
 
 
-# ---------------------------------------------------------------- desinstalar (lectorlocal desinstalar)
+# ---------------------------------------------------------------- desinstalar (alreaidy desinstalar)
 
 def quitar_comando():
     """Quita la carpeta bin de esta copia del PATH de tu usuario. True si queda quitada (o no estaba)."""
@@ -557,7 +557,7 @@ def quitar_comando():
 
 
 def quitar_de_codex():
-    """Quita LectorLocal del config.toml de Codex (desinstalar). True si queda quitado (o no estaba), False si
+    """Quita Alreaidy del config.toml de Codex (desinstalar). True si queda quitado (o no estaba), False si
     no se ha podido y None si no tienes Codex. Si el registrado es otra copia que sigue existiendo, no lo toca."""
     carpeta = _carpeta_codex()
     if not (shutil.which("codex") or os.path.isdir(carpeta)):
@@ -575,7 +575,7 @@ def quitar_de_codex():
         return True
     otra = _otra_instalacion(_servidor_en_codex(antes))
     if otra:
-        print(f"  El registrado es el de otra copia de LectorLocal ({otra}): no lo toco.")
+        print(f"  El registrado es el de otra copia de Alreaidy ({otra}): no lo toco.")
         return True
     error = _error_toml(nuevo)
     if error:
@@ -591,7 +591,7 @@ def quitar_de_codex():
 
 
 def otras_copias() -> list:
-    """Las carpetas de otras copias de LectorLocal que siguen registradas en Claude Code o en Codex, con
+    """Las carpetas de otras copias de Alreaidy que siguen registradas en Claude Code o en Codex, con
     cualquier nombre (la de desarrollo, una de prueba...): comparten el modelo de IA de Ollama."""
     rutas = []
     claude = _claude()
@@ -671,7 +671,7 @@ def prueba() -> bool:
 
 
 def main() -> None:
-    print("LectorLocal: instalacion")
+    print("Alreaidy: instalacion")
     entorno()
     recomendado = grafica()
     ollama(recomendado)
@@ -680,7 +680,7 @@ def main() -> None:
     funciona = prueba()
     agentes = [nombre for nombre, hecho in (("Claude Code", en_claude), ("Codex", en_codex)) if hecho]
     if funciona and agentes and con_comando and False not in (en_claude, en_codex):
-        print(f"\nListo. Abre una conversacion nueva en {' o en '.join(agentes)}: ya puede usar LectorLocal "
+        print(f"\nListo. Abre una conversacion nueva en {' o en '.join(agentes)}: ya puede usar Alreaidy "
               "cuando le haga falta.")
         print(f"Para ver el estado, cambiar el modelo o desinstalarlo: {NOMBRE} (en una ventana nueva).")
         return
@@ -691,7 +691,7 @@ def main() -> None:
 
 
 def ejecutar() -> None:
-    """La entrada de la instalacion (instalar.py e instalar.bat, en la carpeta de LectorLocal)."""
+    """La entrada de la instalacion (instalar.py e instalar.bat, en la carpeta de Alreaidy)."""
     try:
         main()
     except subprocess.CalledProcessError as e:

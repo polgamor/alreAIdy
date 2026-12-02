@@ -1,5 +1,5 @@
 // Pruebas de las reglas de préstamo de la biblioteca.
-// Ejemplo inventado para las pruebas de LectorLocal: no es de ningún proyecto real.
+// Ejemplo inventado para las pruebas de Alreaidy: no es de ningún proyecto real.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calcularMulta, fechaDevolucion, puedePrestar } from '../src/reglas.mjs';

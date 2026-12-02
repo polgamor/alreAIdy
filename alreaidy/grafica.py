@@ -1,15 +1,15 @@
-"""Analiza la tarjeta grafica y deja en proyecto.yaml (seccion 'lector') el modelo y
-los ajustes con los que LectorLocal no llena la grafica: siempre con margen para
+"""Analiza la tarjeta grafica y deja en proyecto.yaml (seccion 'alreaidy') el modelo y
+los ajustes con los que Alreaidy no llena la grafica: siempre con margen para
 Windows, VS Code y el navegador, para que todo siga fluido mientras trabajas.
 
-    .venv\\Scripts\\python.exe -m lectorlocal.grafica      (en la carpeta de LectorLocal)
+    .venv\\Scripts\\python.exe -m alreaidy.grafica      (en la carpeta de Alreaidy)
 
 No hace falta ejecutarlo a mano: lo hace el instalador y, despues, el servidor, que lo
 repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
 Reconoce graficas NVIDIA, AMD e Intel (estas dos, sin probar). La IA necesita una dedicada de
-6 GB o mas (recomendado 8 GB); con menos, integrada o ninguna, LectorLocal funciona sin IA.
-Los ajustes van en lector.yaml (se crea solo; donde, en ruta_config), o en proyecto.yaml si la
-carpeta de LectorLocal tiene ficha de Agentic OS. No toca tu eleccion: si pones un modelo en vez
+6 GB o mas (recomendado 8 GB); con menos, integrada o ninguna, Alreaidy funciona sin IA.
+Los ajustes van en alreaidy.yaml (se crea solo; donde, en ruta_config), o en proyecto.yaml si la
+carpeta de Alreaidy tiene ficha de Agentic OS. No toca tu eleccion: si pones un modelo en vez
 de 'auto', se respeta.
 Solo usa la biblioteca estandar de Python.
 """
@@ -21,43 +21,43 @@ import shutil
 import subprocess
 import urllib.request
 
-AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de LectorLocal (la del paquete)
+AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
 # 127.0.0.1 y no localhost: en Windows, localhost prueba antes IPv6 (::1), donde Ollama no escucha, y cada
 # llamada esperaba 2 s a que fallara (medido el 29-11-2026).
-OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA = os.environ.get("ALREAIDY_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
 
 
 def carpeta_propia(carpeta: str = AQUI) -> bool:
-    """Si la carpeta es solo de LectorLocal (un clon o un zip descomprimido): tiene su pyproject.toml. Con pip
+    """Si la carpeta es solo de Alreaidy (un clon o un zip descomprimido): tiene su pyproject.toml. Con pip
     no lo es: el paquete va a site-packages, con todos los demas paquetes de Python del usuario, y ahi
-    LectorLocal no guarda ni borra nada. Ante la duda, no es suya."""
+    Alreaidy no guarda ni borra nada. Ante la duda, no es suya."""
     try:
         with open(os.path.join(carpeta, "pyproject.toml"), encoding="utf-8") as f:
-            return re.search(r'^name = "lectorlocal"\s*$', f.read(), re.M) is not None
+            return re.search(r'^name = "alreaidy"\s*$', f.read(), re.M) is not None
     except (OSError, ValueError):
         return False
 
 
 def carpeta_datos() -> str:
-    """La carpeta de LectorLocal en el PC de cada uno, fuera del paquete: %LOCALAPPDATA%\\LectorLocal."""
+    """La carpeta de Alreaidy en el PC de cada uno, fuera del paquete: %LOCALAPPDATA%\\Alreaidy."""
     base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, "LectorLocal")
+    return os.path.join(base, "Alreaidy")
 
 
 def ruta_config(carpeta: str = AQUI) -> str:
-    """Donde van los ajustes. Instalado con pip, en lector.yaml de carpeta_datos(): sobrevive a actualizar el
+    """Donde van los ajustes. Instalado con pip, en alreaidy.yaml de carpeta_datos(): sobrevive a actualizar el
     paquete. En una copia con carpeta propia, en ella: en la ficha del proyecto (proyecto.yaml) si la hay
-    (Agentic OS), para gestionarlos alli, y si no en su lector.yaml. El archivo se crea solo."""
+    (Agentic OS), para gestionarlos alli, y si no en su alreaidy.yaml. El archivo se crea solo."""
     if not carpeta_propia(carpeta):
-        return os.path.join(carpeta_datos(), "lector.yaml")
+        return os.path.join(carpeta_datos(), "alreaidy.yaml")
     ficha = os.path.join(carpeta, "proyecto.yaml")
-    return ficha if os.path.isfile(ficha) else os.path.join(carpeta, "lector.yaml")
+    return ficha if os.path.isfile(ficha) else os.path.join(carpeta, "alreaidy.yaml")
 
 
 # Modelos para leer codigo, de mas a menos capaz: (nombre en Ollama, GB de pesos en
 # Q4 como los da Ollama, KB de cache por token). La cache sale de la arquitectura de
 # cada uno: 2 x capas x cabezas KV x 128 x 2 bytes (f16). Se pueden elegir a mano
-# (modelo: en lector.yaml); el recomendado es siempre MODELO_IA.
+# (modelo: en alreaidy.yaml); el recomendado es siempre MODELO_IA.
 MODELOS = [
     ("qwen2.5-coder:32b", 20.0, 256),
     ("qwen2.5-coder:14b", 9.0, 192),
@@ -69,7 +69,7 @@ MODELOS = [
 # (3b, 1.5b) no sirven para preguntar_a_archivo. Repartido entre grafica y procesador responde igual, solo mas
 # despacio: por eso es siempre el 7b, con todas las capas que quepan en la grafica dejando la reserva.
 MODELO_IA = "qwen2.5-coder:7b"
-SIN_IA = "ninguno"     # modelo: ninguno = LectorLocal sin IA (solo mapa_archivo y buscar_en_archivo)
+SIN_IA = "ninguno"     # modelo: ninguno = Alreaidy sin IA (solo mapa_archivo y buscar_en_archivo)
 CAPAS_IA = 28          # capas del 7b: Ollama pone en la grafica las que se le dicen (num_gpu) y el resto en el procesador
 FIJO_CAPAS_GB = 0.8    # medido: lo que ocupa el 7b en la grafica aparte de sus capas...
 GB_POR_CAPA = 0.15     # ... y cada capa (7 capas, 1,8 GB; 14, 2,8; 21, 3,7; 28, 4,8)
@@ -79,12 +79,12 @@ GB_POR_CAPA = 0.15     # ... y cada capa (7 capas, 1,8 GB; 14, 2,8; 21, 3,7; 28,
 LENTITUD = {28: 1.0, 21: 1.28, 14: 1.6, 7: 2.0, 0: 9.3}
 MINIMO_GB = 6.0        # grafica dedicada minima para la IA: con 6 GB caben 24 de 28 capas (un 20 % mas lenta)
 RECOMENDADO_GB = 8.0   # con 8 GB cabe entera
-VENTANA = 8192         # tokens por llamada: los bloques de LectorLocal caben de sobra (con 4096 se ahorra 0,1 GB)
+VENTANA = 8192         # tokens por llamada: los bloques de Alreaidy caben de sobra (con 4096 se ahorra 0,1 GB)
 FIJO_GB = 0.4          # lo que usa Ollama ademas de pesos y cache; medido con NVIDIA (7b 4,8-5,2 GB; 3b 2,4; 1.5b 1,5)
 RESERVA_MIN_GB = 1.5   # para Windows, VS Code y el navegador, aunque ahora no usen la grafica
 
-INICIO = "# >>> LectorLocal: el modelo de IA. El servidor lo lee en cada llamada: lo que cambies vale desde la siguiente."
-FIN = "# <<< LectorLocal"
+INICIO = "# >>> Alreaidy: el modelo de IA. El servidor lo lee en cada llamada: lo que cambies vale desde la siguiente."
+FIN = "# <<< Alreaidy"
 
 
 # ---------------------------------------------------------------- la grafica
@@ -263,7 +263,7 @@ def recomendar(grafica: dict, instalados: set) -> dict:
     para Windows, VS Code y el navegador."""
     total, tipo = grafica["vram_gb"], grafica["tipo"]
     instalado = MODELO_IA in instalados
-    sin_probar = (" Sin probar: LectorLocal se ha medido con graficas NVIDIA; con AMD e Intel, Ollama usa Vulkan "
+    sin_probar = (" Sin probar: Alreaidy se ha medido con graficas NVIDIA; con AMD e Intel, Ollama usa Vulkan "
                   "y deberia ir, pero nadie lo ha comprobado aun.") if tipo in ("amd", "intel") else ""
     if tipo not in DEDICADAS or total < MINIMO_GB - 0.25:  # 0,25 de margen: una de "6 GB" a veces dice 5,9
         porque = {"integrada": "este PC solo tiene la grafica integrada del procesador",
@@ -274,7 +274,7 @@ def recomendar(grafica: dict, instalados: set) -> dict:
         return {"modelo": SIN_IA, "nivel": "sin_ia", "num_ctx": VENTANA, "capas_grafica": 0, "uso_estimado_gb": 0.0,
                 "instalado": instalado,
                 "motivo": f"No compatible con la IA: {porque}, y la IA necesita una grafica dedicada de "
-                          f"{_gb(MINIMO_GB)} GB o mas (recomendado {_gb(RECOMENDADO_GB)} GB). LectorLocal funciona sin "
+                          f"{_gb(MINIMO_GB)} GB o mas (recomendado {_gb(RECOMENDADO_GB)} GB). Alreaidy funciona sin "
                           "ella: mapa_archivo y buscar_en_archivo van igual de rapido." + sin_probar}
     pesos, kb = next((p, k) for nombre, p, k in MODELOS if nombre == MODELO_IA)
     presupuesto, entero = total - RESERVA_MIN_GB, uso_gb(pesos, kb)
@@ -316,7 +316,7 @@ def _valor(texto: str):
 
 
 def leer_seccion(ruta: str) -> dict:
-    """La seccion 'lector' de proyecto.yaml: claves de primer nivel y, dentro de
+    """La seccion 'alreaidy' de proyecto.yaml: claves de primer nivel y, dentro de
     'grafica' y 'recomendado', las suyas. Vacia si no hay archivo o seccion."""
     try:
         with open(ruta, encoding="utf-8") as f:
@@ -326,7 +326,7 @@ def leer_seccion(ruta: str) -> dict:
     seccion, sub, dentro = {}, None, False
     for linea in lineas:
         if not dentro:
-            dentro = re.match(r"^lector:\s*(?:#.*)?$", linea) is not None
+            dentro = re.match(r"^alreaidy:\s*(?:#.*)?$", linea) is not None
             continue
         if not linea.strip() or linea.lstrip().startswith("#"):
             continue
@@ -360,16 +360,16 @@ def _bloque(eleccion: dict, grafica: dict, recomendado: dict) -> list:
     elegido = lambda clave: _yaml(eleccion.get(clave, "auto") if eleccion.get(clave) not in (None, "") else "auto")
     lineas = [
         INICIO,
-        "#     'auto' = lo recomendado para tu grafica. LectorLocal rellena 'grafica' y 'recomendado'.",
-        "lector:",
+        "#     'auto' = lo recomendado para tu grafica. Alreaidy rellena 'grafica' y 'recomendado'.",
+        "alreaidy:",
         f"  modelo: {elegido('modelo'):<22} # auto, ninguno (sin IA) o un modelo de Ollama, p. ej. \"qwen2.5-coder:7b\"",
         f"  num_ctx: {elegido('num_ctx'):<21} # auto, o la ventana en tokens (p. ej. 8192)",
-        "  grafica:                       # la escribe LectorLocal",
+        "  grafica:                       # la escribe Alreaidy",
         f"    nombre: {_yaml(grafica['nombre'])}",
         f"    vram_gb: {grafica['vram_gb']:.1f}",
         f"    en_uso_gb: {grafica['en_uso_gb']:.1f}",
         f"    analizada: {_yaml(grafica.get('analizada') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))}",
-        "  recomendado:                   # la escribe LectorLocal",
+        "  recomendado:                   # la escribe Alreaidy",
     ]
     lineas += [f"    {clave}: {_yaml(valor)}" for clave, valor in recomendado.items()]
     return lineas + [FIN]
@@ -387,10 +387,10 @@ def grafica_cambiada(guardada: dict, actual: dict) -> bool:
 
 
 def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict) -> None:
-    """Reescribe solo la seccion 'lector' del archivo; el resto queda tal cual. Si el archivo
-    no existe (lector.yaml, sin Agentic OS), lo crea."""
+    """Reescribe solo la seccion 'alreaidy' del archivo; el resto queda tal cual. Si el archivo
+    no existe (alreaidy.yaml, sin Agentic OS), lo crea."""
     if not os.path.isfile(ruta):
-        cabecera = ("# Ajustes de LectorLocal. Se crean solos al instalar y se rehacen si cambias de grafica:\n"
+        cabecera = ("# Ajustes de Alreaidy. Se crean solos al instalar y se rehacen si cambias de grafica:\n"
                     "# no hace falta tocarlos. Para fijar otro modelo, cambia 'auto' por su nombre.\n")
         os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
         with open(ruta, "w", encoding="utf-8", newline="") as f:
@@ -403,8 +403,8 @@ def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict)
     if INICIO in lineas and FIN in lineas:
         a, b = lineas.index(INICIO), lineas.index(FIN)
         lineas[a : b + 1] = nuevo
-    elif any(re.match(r"^lector:\s*(?:#.*)?$", l) for l in lineas):  # escrita a mano, sin las marcas
-        a = next(i for i, l in enumerate(lineas) if re.match(r"^lector:\s*(?:#.*)?$", l))
+    elif any(re.match(r"^alreaidy:\s*(?:#.*)?$", l) for l in lineas):  # escrita a mano, sin las marcas
+        a = next(i for i, l in enumerate(lineas) if re.match(r"^alreaidy:\s*(?:#.*)?$", l))
         b = a + 1
         while b < len(lineas) and (not lineas[b].strip() or lineas[b][0].isspace() or lineas[b].startswith("#")):
             b += 1
@@ -420,7 +420,7 @@ def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict)
 
 
 def elegir(ruta: str, **cambios) -> dict:
-    """Cambia lo elegido a mano en la seccion lector (p. ej. modelo="ninguno") sin tocar el analisis de la
+    """Cambia lo elegido a mano en la seccion alreaidy (p. ej. modelo="ninguno") sin tocar el analisis de la
     grafica ni la recomendacion; si aun no hay analisis, lo hace antes. Devuelve la seccion como queda."""
     seccion = leer_seccion(ruta)
     if not isinstance(seccion.get("grafica"), dict) or not isinstance(seccion.get("recomendado"), dict):
@@ -453,7 +453,7 @@ def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = None, grafi
                   "tareas pesadas con la grafica: las dos cosas irian mas lentas.")
         if guardar:
             eleccion = leer_seccion(ruta)
-            print(f"Guardado en {ruta} (seccion lector). Con 'auto' se usa lo recomendado; "
+            print(f"Guardado en {ruta} (seccion alreaidy). Con 'auto' se usa lo recomendado; "
                   f"ahora: modelo={eleccion.get('modelo', 'auto')}, num_ctx={eleccion.get('num_ctx', 'auto')}.")
     return grafica, recomendado
 

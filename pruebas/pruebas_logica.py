@@ -1,7 +1,7 @@
-# Pruebas de LectorLocal sin grafica ni SDK de MCP: un MCP falso (stub/) y un Ollama falso.
-#   .venv\Scripts\python.exe -B pruebas\pruebas_lector.py      (desde la carpeta del proyecto)
+# Pruebas de Alreaidy sin grafica ni SDK de MCP: un MCP falso (stub/) y un Ollama falso.
+#   .venv\Scripts\python.exe -B pruebas\pruebas_logica.py      (desde la carpeta del proyecto)
 # Usan como ejemplos los archivos inventados de pruebas\ejemplos (una app de prestamos de una
-# biblioteca), dos grandes que se generan al empezar y los del propio LectorLocal.
+# biblioteca), dos grandes que se generan al empezar y los del propio Alreaidy.
 import ast
 import atexit
 import http.server
@@ -15,15 +15,15 @@ import tempfile
 import threading
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-LECTOR = os.path.dirname(AQUI)                       # la carpeta del proyecto, con el paquete lectorlocal
+RAIZ = os.path.dirname(AQUI)                       # la carpeta del proyecto, con el paquete alreaidy
 sys.path.insert(0, os.path.join(AQUI, "stub"))       # el MCP falso va primero: no hace falta el de verdad
-sys.path.insert(0, LECTOR)
-from lectorlocal import servidor as s  # noqa: E402
+sys.path.insert(0, RAIZ)
+from alreaidy import servidor as s  # noqa: E402
 
 EJEMPLOS = os.path.join(AQUI, "ejemplos")
 if not os.path.isdir(EJEMPLOS):
     sys.exit(f"Faltan los archivos de ejemplo: no existe {EJEMPLOS}")
-GENERADOS = tempfile.mkdtemp(prefix="lector-ejemplos-")
+GENERADOS = tempfile.mkdtemp(prefix="alreaidy-ejemplos-")
 atexit.register(shutil.rmtree, GENERADOS, True)
 ok = ko = 0
 
@@ -60,9 +60,9 @@ def espera(nombre, cond, detalle=""):
 ARCHIVOS = [os.path.join(EJEMPLOS, n) for n in sorted(os.listdir(EJEMPLOS))] + [
     MINIFICADO,
     DATOS,
-    os.path.join(LECTOR, "carga_masiva.txt"),  # texto de relleno de 0,5 MB; solo en el PC de Pol (si no esta, se salta)
-    os.path.join(LECTOR, "lectorlocal", "servidor.py"),
-    os.path.join(AQUI, "pruebas_lector.py"),
+    os.path.join(RAIZ, "carga_masiva.txt"),  # texto de relleno de 0,5 MB; solo en el PC de Pol (si no esta, se salta)
+    os.path.join(RAIZ, "alreaidy", "servidor.py"),
+    os.path.join(AQUI, "pruebas_logica.py"),
 ]
 ARCHIVOS = [a for a in ARCHIVOS if os.path.isfile(a)]
 
@@ -410,7 +410,7 @@ s._post = lambda ruta, datos: {"response": "x", "prompt_eval_count": 5, "done_re
 try:
     s._llamar("x" * 6000, 10)
     espera("si tras repetir sigue leyendo poco -> ERROR de truncado", False)
-except s.ErrorLector as e:
+except s.ErrorAlreaidy as e:
     espera("si tras repetir sigue leyendo poco -> ERROR de truncado", "corto el texto" in str(e), e)
 s._post = lambda ruta, datos: {"response": "media", "prompt_eval_count": 9999, "done_reason": "length"}
 espera("respuesta final cortada por el tope -> lo avisa", "AVISO: respuesta cortada" in s._llamar("x", 10, final=True))
@@ -486,8 +486,8 @@ s.OLLAMA = "http://127.0.0.1:9"
 r = s.localizar_en_archivo(api, "algo")
 espera("Ollama apagado -> ERROR que lo dice", r.startswith("ERROR: no se pudo hablar con Ollama"), r)
 
-print("\n== proyecto.yaml (seccion lector) y analizar_grafica.py")
-from lectorlocal import grafica as g  # noqa: E402
+print("\n== proyecto.yaml (seccion alreaidy) y analizar_grafica.py")
+from alreaidy import grafica as g  # noqa: E402
 todos = {m[0] for m in g.MODELOS}
 nvidia = lambda vram, uso: {"nombre": "NVIDIA de prueba", "vram_gb": vram, "en_uso_gb": uso, "tipo": "nvidia"}
 # Requisitos (medido el 29-11-2026): la IA es siempre el 7b; con 8 GB o mas, entero en la grafica; de 6 a 8 GB,
@@ -590,33 +590,33 @@ texto = open(ficha, encoding="utf-8", newline="").read()
 espera("volver a analizar respeta el modelo que elegiste y no duplica la seccion",
        g.leer_seccion(ficha).get("modelo") == "qwen2.5-coder:3b" and texto.count(g.INICIO) == 1, g.leer_seccion(ficha))
 arriba = {m.group(1): m.group(2) for m in (re.match(r"^([a-z_]+):\s*(.*)$", l, re.I) for l in texto.splitlines()) if m}
-espera("aos.js (que solo lee lo que no tiene sangria) sigue viendo lo mismo, mas 'lector' vacio",
-       set(arriba) == {"nombre", "estado", "descripcion", "repositorio", "lector"} and arriba["estado"].startswith("desarrollo")
-       and arriba["lector"] == "", arriba)
+espera("aos.js (que solo lee lo que no tiene sangria) sigue viendo lo mismo, mas 'alreaidy' vacio",
+       set(arriba) == {"nombre", "estado", "descripcion", "repositorio", "alreaidy"} and arriba["estado"].startswith("desarrollo")
+       and arriba["alreaidy"] == "", arriba)
 
 print("\n== Preparacion automatica del servidor, con la grafica y Ollama simulados")
 con_ao, sin_ao, con_pip = tempfile.mkdtemp(), tempfile.mkdtemp(), tempfile.mkdtemp()
-for carpeta in (con_ao, sin_ao):  # copias con carpeta propia: un clon o un zip de LectorLocal
-    shutil.copy(os.path.join(LECTOR, "pyproject.toml"), carpeta)
+for carpeta in (con_ao, sin_ao):  # copias con carpeta propia: un clon o un zip de Alreaidy
+    shutil.copy(os.path.join(RAIZ, "pyproject.toml"), carpeta)
 with open(os.path.join(con_pip, "pyproject.toml"), "w") as f:  # site-packages, con el que se ha dejado otro paquete
-    f.write('[project]\nname = "otro"\ndependencies = ["lectorlocal"]\n')
+    f.write('[project]\nname = "otro"\ndependencies = ["alreaidy"]\n')
 for carpeta in (con_ao, con_pip):
     with open(os.path.join(carpeta, "proyecto.yaml"), "w") as f:
         f.write('nombre: "X"\n')
-espera("una copia con carpeta propia guarda los ajustes en ella: en proyecto.yaml con Agentic OS y, sin el, en lector.yaml",
+espera("una copia con carpeta propia guarda los ajustes en ella: en proyecto.yaml con Agentic OS y, sin el, en alreaidy.yaml",
        g.ruta_config(con_ao) == os.path.join(con_ao, "proyecto.yaml")
-       and g.ruta_config(sin_ao) == os.path.join(sin_ao, "lector.yaml"), (g.ruta_config(con_ao), g.ruta_config(sin_ao)))
+       and g.ruta_config(sin_ao) == os.path.join(sin_ao, "alreaidy.yaml"), (g.ruta_config(con_ao), g.ruta_config(sin_ao)))
 local_antes, os.environ["LOCALAPPDATA"] = os.environ.get("LOCALAPPDATA"), os.path.join(con_pip, "Local")
 ruta_pip = g.ruta_config(con_pip)
-espera("instalado con pip, en %LOCALAPPDATA%\\LectorLocal, y nunca en la carpeta de los paquetes de Python",
-       ruta_pip == os.path.join(con_pip, "Local", "LectorLocal", "lector.yaml"), ruta_pip)
+espera("instalado con pip, en %LOCALAPPDATA%\\Alreaidy, y nunca en la carpeta de los paquetes de Python",
+       ruta_pip == os.path.join(con_pip, "Local", "Alreaidy", "alreaidy.yaml"), ruta_pip)
 g.guardar_seccion(ruta_pip, {}, nvidia(8.0, 0.2), g.recomendar(nvidia(8.0, 0.2), todos))
 espera("y esa carpeta se crea sola", g.leer_seccion(ruta_pip)["recomendado"]["modelo"] == "qwen2.5-coder:7b")
 if local_antes is None:
     del os.environ["LOCALAPPDATA"]
 else:
     os.environ["LOCALAPPDATA"] = local_antes
-config = os.path.join(sin_ao, "lector.yaml")
+config = os.path.join(sin_ao, "alreaidy.yaml")
 g.ruta_config = lambda carpeta=None: config
 g.detectar_grafica = lambda: nvidia(8.0, 0.2)
 g.modelos_instalados = lambda: todos
@@ -624,8 +624,8 @@ ollama_real, s.ollama_local = s.ollama_local, None  # primero, solo los ajustes
 s._revisada = False
 preparar_de_verdad()
 texto = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
-espera("recien instalado, sin Agentic OS: crea lector.yaml con la recomendacion y la usa",
-       texto.startswith("# Ajustes de LectorLocal") and g.INICIO in texto
+espera("recien instalado, sin Agentic OS: crea alreaidy.yaml con la recomendacion y la usa",
+       texto.startswith("# Ajustes de Alreaidy") and g.INICIO in texto
        and (s.MODELO, s.NUM_CTX, s.PARALELO) == ("qwen2.5-coder:7b", 8192, 1), texto[:200])
 with open(config, encoding="utf-8") as f:
     texto = f.read().replace('"NVIDIA de prueba"', '"Otra grafica"').replace("vram_gb: 8.0", "vram_gb: 4.0")
@@ -643,10 +643,10 @@ preparar_de_verdad()
 espera("usa el modelo elegido en el archivo y, en lo que es 'auto', lo recomendado (sin decir capas: es otro)",
        (s.MODELO, s.NUM_CTX, s.PARALELO, s.NUM_GPU) == ("qwen2.5-coder:3b", 8192, 1, None),
        (s.MODELO, s.NUM_CTX, s.PARALELO, s.NUM_GPU))
-os.environ["LECTOR_MODELO"] = "otro:1b"
+os.environ["ALREAIDY_MODELO"] = "otro:1b"
 preparar_de_verdad()
-espera("la variable LECTOR_MODELO manda sobre el archivo", s.MODELO == "otro:1b", s.MODELO)
-del os.environ["LECTOR_MODELO"]
+espera("la variable ALREAIDY_MODELO manda sobre el archivo", s.MODELO == "otro:1b", s.MODELO)
+del os.environ["ALREAIDY_MODELO"]
 
 
 def lo_que_se_envia():
@@ -661,7 +661,7 @@ def lo_que_se_envia():
 
 
 def con_grafica(vram, eleccion=None):
-    """lector.yaml como lo dejaria el analisis de una grafica NVIDIA de vram GB."""
+    """alreaidy.yaml como lo dejaria el analisis de una grafica NVIDIA de vram GB."""
     g.detectar_grafica = lambda: nvidia(vram, 0.2)
     g.guardar_seccion(config, eleccion or {}, nvidia(vram, 0.2), g.recomendar(nvidia(vram, 0.2), todos))
 
@@ -689,23 +689,23 @@ con_grafica(4.0)
 try:
     preparar_de_verdad()
     error = ""
-except s.ErrorLector as e:
+except s.ErrorAlreaidy as e:
     error = str(e)
 espera("sin IA (4 GB): si se llaman, las herramientas con IA dicen que esta desactivada y como activarla",
        "desactivada" in error and "mapa_archivo" in error and "conversacion nueva" in error, error)
 espera("sin IA: al arrancar, el agente no ve las herramientas con IA", s._ia_activada() is False)
-os.environ["LECTOR_MODELO"] = "qwen2.5-coder:7b"
+os.environ["ALREAIDY_MODELO"] = "qwen2.5-coder:7b"
 por_variable = s._ia_activada()
-del os.environ["LECTOR_MODELO"]
+del os.environ["ALREAIDY_MODELO"]
 con_grafica(4.0, {"modelo": "qwen2.5-coder:7b"})
 a_mano = s._ia_activada()
 preparar_de_verdad()
-espera("sin IA pero con el 7b elegido a mano (o en LECTOR_MODELO): la usa, y Ollama decide cuantas capas caben",
+espera("sin IA pero con el 7b elegido a mano (o en ALREAIDY_MODELO): la usa, y Ollama decide cuantas capas caben",
        por_variable and a_mano and (s.MODELO, s.NUM_GPU) == ("qwen2.5-coder:7b", None), (por_variable, a_mano, s.NUM_GPU))
 con_grafica(8.0, {"modelo": "ninguno"})
 espera("con modelo: ninguno se desactiva aunque la grafica de para ella", s._ia_activada() is False)
 con_grafica(4.0)
-g.detectar_grafica = lambda: nvidia(8.0, 0.2)  # el mismo LectorLocal, ahora en un PC con grafica de 8 GB
+g.detectar_grafica = lambda: nvidia(8.0, 0.2)  # el mismo Alreaidy, ahora en un PC con grafica de 8 GB
 espera("era sin IA y ahora hay una grafica de 8 GB (otro PC): al arrancar lo nota y la activa",
        s._ia_activada() is True and g.leer_seccion(config)["recomendado"]["modelo"] == "qwen2.5-coder:7b")
 # como estaba para las pruebas de despues: el 3b elegido a mano
@@ -748,7 +748,7 @@ def preparar():
     try:
         preparar_de_verdad()
         return None, ""
-    except s.ErrorLector as e:
+    except s.ErrorAlreaidy as e:
         return s._fallo(e).split(":")[0], str(e)
 
 
@@ -790,7 +790,7 @@ s._preparar = preparar_de_verdad
 s.ollama_local = OllamaSimulado(abierto=True, tiene=())
 s._descarga.clear()
 r = s.localizar_en_archivo(api, "algo")
-espera("lo que ve Claude mientras se descarga: 'ESPERA: ...'", r.startswith("ESPERA: LectorLocal esta descargando"), r)
+espera("lo que ve Claude mientras se descarga: 'ESPERA: ...'", r.startswith("ESPERA: Alreaidy esta descargando"), r)
 s.ollama_local = cerrado = OllamaSimulado()  # instalado y cerrado: abrirlo tardaria
 r = s.localizar_en_archivo(os.path.join(tmp, "no.txt"), "algo")
 r2 = s.preguntar_a_archivo(tmp, "algo")
@@ -805,7 +805,7 @@ espera("sin Ollama y con la ruta mal: dice lo de la ruta, que es lo que hay que 
 
 print("\n== Registro en Codex (su config.toml), con media hora de espera por respuesta")
 import tomllib  # noqa: E402
-from lectorlocal import instalar  # noqa: E402
+from alreaidy import instalar  # noqa: E402
 casa_codex = tempfile.mkdtemp()
 codex_antes = os.environ.get("CODEX_HOME")
 os.environ["CODEX_HOME"] = casa_codex
@@ -820,21 +820,21 @@ def leer_config():
 bueno = {"command": instalar.PY_VENV, "args": [instalar.SERVIDOR], "startup_timeout_sec": 60,
          "tool_timeout_sec": instalar.CODEX_ESPERA_SEG}
 r = instalar.codex()
-espera("sin config.toml: lo crea con LectorLocal y media hora de espera",
-       r is True and tomllib.loads(leer_config())["mcp_servers"]["lectorlocal"] == bueno, leer_config())
+espera("sin config.toml: lo crea con Alreaidy y media hora de espera",
+       r is True and tomllib.loads(leer_config())["mcp_servers"]["alreaidy"] == bueno, leer_config())
 previo = ('model = "gpt-5"\r\n\r\n[mcp_servers.otro]\r\ncommand = "otro.exe"\r\n\r\n'
-          '[mcp_servers.lectorlocal]\r\ncommand = "C:\\\\viejo\\\\python.exe"\r\nargs = ["viejo.py"]\r\n\r\n'
-          '[mcp_servers.lectorlocal.env]\r\nX = "1"\r\n\r\n[profiles.rapido]\r\nmodel = "o4-mini"\r\n')
+          '[mcp_servers.alreaidy]\r\ncommand = "C:\\\\viejo\\\\python.exe"\r\nargs = ["viejo.py"]\r\n\r\n'
+          '[mcp_servers.alreaidy.env]\r\nX = "1"\r\n\r\n[profiles.rapido]\r\nmodel = "o4-mini"\r\n')
 with open(config_codex, "w", encoding="utf-8", newline="") as f:
     f.write(previo)
 r = instalar.codex()
 texto = leer_config()
 datos = tomllib.loads(texto)
 espera("con uno puesto a mano: lo cambia por el bueno y deja lo demas igual, con los saltos de Windows",
-       r is True and datos["mcp_servers"]["lectorlocal"] == bueno and datos["mcp_servers"]["otro"] == {"command": "otro.exe"}
+       r is True and datos["mcp_servers"]["alreaidy"] == bueno and datos["mcp_servers"]["otro"] == {"command": "otro.exe"}
        and datos["model"] == "gpt-5" and datos["profiles"]["rapido"] == {"model": "o4-mini"}
        and "\n" not in texto.replace("\r\n", ""), texto)
-with open(config_codex + ".antes-de-lectorlocal", encoding="utf-8", newline="") as f:
+with open(config_codex + ".antes-de-alreaidy", encoding="utf-8", newline="") as f:
     espera("la primera vez guarda una copia de como estaba", f.read() == previo)
 antes = leer_config()
 espera("volver a instalar no cambia nada ni duplica el bloque",
@@ -891,27 +891,27 @@ for caso, claude, cdx, codigo, dice in [
 print("\n== Instalar sin pisar otra instalacion (por ejemplo, la de desarrollo)")
 import importlib  # noqa: E402
 import io  # noqa: E402
-os.environ["LECTORLOCAL_NOMBRE"] = "lectorlocal-prueba"
-espera("con LECTORLOCAL_NOMBRE se registra con otro nombre", instalar._nombre() == "lectorlocal-prueba")
+os.environ["ALREAIDY_NOMBRE"] = "alreaidy-prueba"
+espera("con ALREAIDY_NOMBRE se registra con otro nombre", instalar._nombre() == "alreaidy-prueba")
 importlib.reload(instalar)
 con_prueba = instalar.config_codex("")  # el bloque de Codex de una instalacion de prueba
-os.environ["LECTORLOCAL_NOMBRE"] = "mal nombre!"
-espera("un nombre raro no vale: se queda 'lectorlocal'", instalar._nombre() == "lectorlocal")
-del os.environ["LECTORLOCAL_NOMBRE"]
+os.environ["ALREAIDY_NOMBRE"] = "mal nombre!"
+espera("un nombre raro no vale: se queda 'alreaidy'", instalar._nombre() == "alreaidy")
+del os.environ["ALREAIDY_NOMBRE"]
 importlib.reload(instalar)
 servidores = tomllib.loads(instalar.config_codex(con_prueba))["mcp_servers"]
 espera("en Codex, la de prueba y la de siempre conviven: cada una con su bloque",
-       set(servidores) == {"lectorlocal", "lectorlocal-prueba"}, servidores)
+       set(servidores) == {"alreaidy", "alreaidy-prueba"}, servidores)
 stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
 espera("sin nadie delante, preguntar se queda con lo que diga por defecto",
        instalar.preguntar("x", False) is False and instalar.preguntar("x", True) is True)
-os.environ["LECTORLOCAL_SI"] = "1"
-espera("con LECTORLOCAL_SI=1 (el -Si del comando), preguntar dice que si", instalar.preguntar("x", False) is True)
-del os.environ["LECTORLOCAL_SI"]
-otra_copia = tempfile.mkdtemp()  # otra carpeta de LectorLocal, como la de desarrollo
+os.environ["ALREAIDY_SI"] = "1"
+espera("con ALREAIDY_SI=1 (el -Si del comando), preguntar dice que si", instalar.preguntar("x", False) is True)
+del os.environ["ALREAIDY_SI"]
+otra_copia = tempfile.mkdtemp()  # otra carpeta de Alreaidy, como la de desarrollo
 servidor_otro = os.path.join(otra_copia, "servidor_mcp.py")
 open(servidor_otro, "w").close()
-espera("una carpeta de LectorLocal que existe y no es esta: es otra instalacion",
+espera("una carpeta de Alreaidy que existe y no es esta: es otra instalacion",
        instalar._otra_instalacion(servidor_otro) == os.path.abspath(otra_copia))
 espera("esta misma, una que ya no existe o ninguna: no lo es",
        (instalar._otra_instalacion(instalar.SERVIDOR), instalar._otra_instalacion(os.path.join(otra_copia, "no.py")),
@@ -929,29 +929,29 @@ def claude_falso(orden, **kw):  # 'claude mcp ...': lo tiene registrado desde la
 quien, ejecutar_de_verdad = instalar.shutil.which, instalar.subprocess.run
 instalar.shutil.which, instalar.subprocess.run = (lambda nombre: "claude.exe"), claude_falso
 r = instalar.claude_code()
-espera("Claude Code con lectorlocal desde otra carpeta: sin nadie delante, lo deja como estaba",
+espera("Claude Code con alreaidy desde otra carpeta: sin nadie delante, lo deja como estaba",
        r is True and ["mcp", "remove"] not in llamadas_claude and ["mcp", "add"] not in llamadas_claude, llamadas_claude)
 llamadas_claude.clear()
-os.environ["LECTORLOCAL_SI"] = "1"
+os.environ["ALREAIDY_SI"] = "1"
 r = instalar.claude_code()
 espera("y si se le dice que si, lo cambia a esta carpeta",
        r is True and ["mcp", "remove"] in llamadas_claude and ["mcp", "add"] in llamadas_claude, llamadas_claude)
-del os.environ["LECTORLOCAL_SI"]
+del os.environ["ALREAIDY_SI"]
 instalar.shutil.which, instalar.subprocess.run = quien, ejecutar_de_verdad
 
 casa_codex = tempfile.mkdtemp()
 os.environ["CODEX_HOME"] = casa_codex
 config_codex = os.path.join(casa_codex, "config.toml")
-de_otra = f"[mcp_servers.lectorlocal]\ncommand = 'python.exe'\nargs = ['{servidor_otro}']\n"
+de_otra = f"[mcp_servers.alreaidy]\ncommand = 'python.exe'\nargs = ['{servidor_otro}']\n"
 with open(config_codex, "w", encoding="utf-8", newline="") as f:
     f.write(de_otra)
 r = instalar.codex()
-espera("Codex con lectorlocal desde otra carpeta: sin nadie delante, lo deja como estaba",
+espera("Codex con alreaidy desde otra carpeta: sin nadie delante, lo deja como estaba",
        r is True and leer_config() == de_otra, leer_config())
 shutil.rmtree(otra_copia, ignore_errors=True)
 r = instalar.codex()
 espera("si esa carpeta ya no existe, lo cambia por esta sin preguntar",
-       r is True and tomllib.loads(leer_config())["mcp_servers"]["lectorlocal"]["args"] == [instalar.SERVIDOR], leer_config())
+       r is True and tomllib.loads(leer_config())["mcp_servers"]["alreaidy"]["args"] == [instalar.SERVIDOR], leer_config())
 sys.stdin = stdin_antes
 if codex_antes is None:
     del os.environ["CODEX_HOME"]
@@ -1020,9 +1020,9 @@ stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
 r, texto = con_ollama_que_falta(instalador_falso(0))
 espera("sin nadie delante no instala nada, y avisa de lo que ocupa Ollama y su modelo",
        r is False and not hechos["descargas"] and "1,9 GB" in texto and "4,7 GB" in texto and "No lo instalo" in texto, texto)
-os.environ["LECTORLOCAL_SI"] = "1"  # el -Si del comando, o alguien que dice que si
+os.environ["ALREAIDY_SI"] = "1"  # el -Si del comando, o alguien que dice que si
 r, texto = con_ollama_que_falta(instalador_falso(0))
-setup = os.path.join(tempfile.gettempdir(), "OllamaSetup-lectorlocal.exe")
+setup = os.path.join(tempfile.gettempdir(), "OllamaSetup-alreaidy.exe")
 espera("si se le dice que si: descarga el instalador oficial, lo instala sin ventanas y borra el instalador",
        r is True and hechos["descargas"] == [instalar.OLLAMA_INSTALADOR] and "/VERYSILENT" in hechos["ordenes"][0]
        and not os.path.exists(setup) and "Ollama instalado" in texto, (r, hechos, texto))
@@ -1043,17 +1043,17 @@ texto = salida.getvalue()
 espera("sin IA (4 GB): no instala Ollama ni descarga el modelo, aunque se diga que si a todo, y explica como activarla",
        not intentos and "Sin IA" in texto and "qwen2.5-coder:7b" in texto, texto)
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
-del os.environ["LECTORLOCAL_SI"]
+del os.environ["ALREAIDY_SI"]
 sys.stdin = stdin_antes
 
-print("\n== El comando lectorlocal: en el PATH de tu usuario (simulado) y su estado")
+print("\n== El comando alreaidy: en el PATH de tu usuario (simulado) y su estado")
 carpeta_prueba = tempfile.mkdtemp()
 carpeta_bin = instalar.escribir_comando(carpeta_prueba)
-with open(os.path.join(carpeta_bin, "lectorlocal.cmd"), "rb") as f:
+with open(os.path.join(carpeta_bin, "alreaidy.cmd"), "rb") as f:
     cmd = f.read()
-espera("bin\\lectorlocal.cmd lanza el paquete lectorlocal con el Python de LectorLocal (y saltos de linea de Windows)",
-       b"set LECTORLOCAL_NOMBRE=lectorlocal\r\n" in cmd
-       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\lectorlocal" %* & exit /b\r\n' in cmd, cmd)
+espera("bin\\alreaidy.cmd lanza el paquete alreaidy con el Python de Alreaidy (y saltos de linea de Windows)",
+       b"set ALREAIDY_NOMBRE=alreaidy\r\n" in cmd
+       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\alreaidy" %* & exit /b\r\n' in cmd, cmd)
 espera("PATH: la carpeta bin va al final, una sola vez, y lo demas (con sus %VARIABLES%) queda igual",
        instalar.path_con(r"C:\Windows;%USERPROFILE%\bin", carpeta_bin) == rf"C:\Windows;%USERPROFILE%\bin;{carpeta_bin}"
        and instalar.path_con(rf"C:\Windows;{carpeta_bin.upper()}", carpeta_bin) == rf"C:\Windows;{carpeta_bin.upper()}")
@@ -1062,11 +1062,11 @@ espera("PATH vacio, o con ';' al final", instalar.path_con("", carpeta_bin) == c
 espera("PATH: quitarla deja lo demas igual", instalar.path_sin(rf"C:\A;{carpeta_bin};C:\B", carpeta_bin) == r"C:\A;C:\B")
 otra_instalacion = tempfile.mkdtemp()
 os.makedirs(os.path.join(otra_instalacion, "bin"))
-os.makedirs(os.path.join(otra_instalacion, "lectorlocal"))
-for nombre in (os.path.join("bin", "lectorlocal.cmd"), os.path.join("lectorlocal", "__init__.py")):
+os.makedirs(os.path.join(otra_instalacion, "alreaidy"))
+for nombre in (os.path.join("bin", "alreaidy.cmd"), os.path.join("alreaidy", "__init__.py")):
     open(os.path.join(otra_instalacion, nombre), "w").close()
 otra_bin = os.path.join(otra_instalacion, "bin")
-espera("reconoce el comando de otra instalacion de LectorLocal en el PATH (y no confunde la propia)",
+espera("reconoce el comando de otra instalacion de Alreaidy en el PATH (y no confunde la propia)",
        instalar._otro_comando(f"C:\\A;{otra_bin}", carpeta_bin) == otra_bin
        and instalar._otro_comando(f"C:\\A;{carpeta_bin}", carpeta_bin) is None)
 registro = {"path": r"C:\Windows", "tipo": 2}
@@ -1086,31 +1086,31 @@ with contextlib.redirect_stdout(io.StringIO()):
     instalar.comando()
 espera("si el comando es el de otra instalacion, sin nadie delante lo deja como estaba",
        registro["path"] == rf"C:\Windows;{otra_bin}", registro)
-os.environ["LECTORLOCAL_SI"] = "1"
+os.environ["ALREAIDY_SI"] = "1"
 with contextlib.redirect_stdout(io.StringIO()):
     instalar.comando()
-del os.environ["LECTORLOCAL_SI"]
+del os.environ["ALREAIDY_SI"]
 espera("y si se le dice que si, cambia la otra por esta", registro["path"] == rf"C:\Windows;{carpeta_bin}", registro)
 sys.stdin = stdin_antes
 instalar._leer_path_usuario, instalar._guardar_path_usuario, instalar.escribir_comando = guardados
 
-from lectorlocal import comando as lectorlocal  # noqa: E402
-guardados = (instalar._claude, lectorlocal._ollama, lectorlocal._codex, g.modelos_instalados)
-instalar._claude, lectorlocal._ollama, lectorlocal._codex = (lambda: None), (lambda: "abierto"), (lambda: "no instalado")
+from alreaidy import comando as alreaidy  # noqa: E402
+guardados = (instalar._claude, alreaidy._ollama, alreaidy._codex, g.modelos_instalados)
+instalar._claude, alreaidy._ollama, alreaidy._codex = (lambda: None), (lambda: "abierto"), (lambda: "no instalado")
 g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
 
 
 def estado_con(vram, eleccion=None):
-    """Lo que escribe 'lectorlocal' (sin nada mas) con una grafica NVIDIA de vram GB."""
+    """Lo que escribe 'alreaidy' (sin nada mas) con una grafica NVIDIA de vram GB."""
     con_grafica(vram, eleccion)
     salida = io.StringIO()
     with contextlib.redirect_stdout(salida):
-        codigo = lectorlocal.main([])
+        codigo = alreaidy.main([])
     return codigo, salida.getvalue()
 
 
 codigo, texto = estado_con(6.0)
-espera("lectorlocal: el estado, con la grafica, donde va la IA, si esta descargada y los agentes",
+espera("alreaidy: el estado, con la grafica, donde va la IA, si esta descargada y los agentes",
        codigo == 0 and "(6,0 GB): compatible, algo mas lenta" in texto and "24 de 28 partes en la grafica" in texto
        and "; descargado" in texto and "Claude Code:  no instalado" in texto and "Ollama:       abierto" in texto, texto)
 codigo, texto = estado_con(4.0)
@@ -1119,13 +1119,13 @@ codigo, texto = estado_con(8.0, {"modelo": "ninguno"})
 espera("con modelo: ninguno: dice que la IA esta quitada a mano", "sin IA (modelo: ninguno)" in texto, texto)
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
-    codigo = lectorlocal.main(["inventada"])
+    codigo = alreaidy.main(["inventada"])
 espera("una orden que no existe: lo dice, ensena la ayuda y acaba con error",
        codigo == 2 and "No conozco la orden" in salida.getvalue() and "ayuda" in salida.getvalue(), salida.getvalue())
-instalar._claude, lectorlocal._ollama, lectorlocal._codex, g.modelos_instalados = guardados
+instalar._claude, alreaidy._ollama, alreaidy._codex, g.modelos_instalados = guardados
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
-print("\n== lectorlocal activar y desactivar (Claude Code simulado y un config.toml de Codex de prueba)")
+print("\n== alreaidy activar y desactivar (Claude Code simulado y un config.toml de Codex de prueba)")
 import tomllib  # noqa: E402
 casa = tempfile.mkdtemp()
 toml = os.path.join(casa, "config.toml")
@@ -1135,9 +1135,9 @@ mio = '[mcp_servers.otro]\ncommand = "otro.exe"\n'
 
 
 def en_codex():
-    """La tabla de LectorLocal en el config.toml de prueba ({} si no esta)."""
+    """La tabla de Alreaidy en el config.toml de prueba ({} si no esta)."""
     with open(toml, encoding="utf-8") as f:
-        return tomllib.loads(f.read()).get("mcp_servers", {}).get("lectorlocal", {})
+        return tomllib.loads(f.read()).get("mcp_servers", {}).get("alreaidy", {})
 
 
 with open(toml, "w", encoding="utf-8") as f:
@@ -1145,7 +1145,7 @@ with open(toml, "w", encoding="utf-8") as f:
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
     r = instalar.codex(activo=False, titulo=False)
-espera("desactivar en Codex sin LectorLocal registrado: dice que no estaba y no toca el archivo",
+espera("desactivar en Codex sin Alreaidy registrado: dice que no estaba y no toca el archivo",
        r is True and "No estaba activo" in salida.getvalue() and open(toml, encoding="utf-8").read() == mio, salida.getvalue())
 with contextlib.redirect_stdout(io.StringIO()):
     instalar.codex(activo=True, titulo=False)
@@ -1179,22 +1179,22 @@ guardados = (instalar._claude, subprocess.run)
 instalar._claude, subprocess.run = (lambda: "claude.exe"), claude_simulado
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
-    codigo = lectorlocal.main(["desactivar"])
+    codigo = alreaidy.main(["desactivar"])
 texto = salida.getvalue()
-espera("lectorlocal desactivar: lo quita de Claude Code y pone enabled = false en Codex, y dice como volver",
+espera("alreaidy desactivar: lo quita de Claude Code y pone enabled = false en Codex, y dice como volver",
        codigo == 0 and "remove" in llamadas_claude and not registrado["si"] and en_codex().get("enabled") is False
-       and "lectorlocal activar" in texto, texto)
+       and "alreaidy activar" in texto, texto)
 llamadas_claude.clear()
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
-    otra_vez = lectorlocal.main(["desactivar"])
+    otra_vez = alreaidy.main(["desactivar"])
 espera("desactivar otra vez: en Claude Code no estaba (no quita nada) y en Codex ya estaba desactivado",
        otra_vez == 0 and "remove" not in llamadas_claude and "No estaba activo" in salida.getvalue()
        and "Ya estaba desactivado" in salida.getvalue(), salida.getvalue())
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
-    codigo = lectorlocal.main(["activar"])
-espera("lectorlocal activar: lo vuelve a poner en los dos y dice que se nota en una conversacion nueva",
+    codigo = alreaidy.main(["activar"])
+espera("alreaidy activar: lo vuelve a poner en los dos y dice que se nota en una conversacion nueva",
        codigo == 0 and "add" in llamadas_claude and registrado["si"] and "enabled" not in en_codex()
        and "conversacion nueva" in salida.getvalue(), salida.getvalue())
 instalar._claude = lambda: None
@@ -1203,7 +1203,7 @@ os.environ["CODEX_HOME"] = os.path.join(casa, "no-existe")
 quien, shutil.which = shutil.which, (lambda nombre: None)  # tampoco el comando codex
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
-    codigo = lectorlocal.main(["desactivar"])
+    codigo = alreaidy.main(["desactivar"])
 shutil.which = quien
 espera("sin Claude Code ni Codex: lo dice y acaba con error", codigo == 1 and "ni Claude Code ni Codex" in salida.getvalue(),
        salida.getvalue())
@@ -1213,14 +1213,14 @@ if codex_antes is None:
 else:
     os.environ["CODEX_HOME"] = codex_antes
 
-print("\n== lectorlocal modelo: ver los modelos y cambiar el que se usa")
+print("\n== alreaidy modelo: ver los modelos y cambiar el que se usa")
 
 
-def lectorlocal_dice(*argumentos):
-    """Lo que devuelve y escribe 'lectorlocal ...'."""
+def alreaidy_dice(*argumentos):
+    """Lo que devuelve y escribe 'alreaidy ...'."""
     salida = io.StringIO()
     with contextlib.redirect_stdout(salida):
-        codigo = lectorlocal.main(list(argumentos))
+        codigo = alreaidy.main(list(argumentos))
     return codigo, salida.getvalue()
 
 
@@ -1237,53 +1237,53 @@ class OllamaParaModelo:
         return True
 
 
-guardados = (g.modelos_instalados, lectorlocal.ollama_local, instalar.descargar_modelo)
+guardados = (g.modelos_instalados, alreaidy.ollama_local, instalar.descargar_modelo)
 g.modelos_instalados = lambda: {"qwen2.5-coder:7b", "qwen2.5-coder:3b"}
 descargas = []
-lectorlocal.ollama_local = OllamaParaModelo()
+alreaidy.ollama_local = OllamaParaModelo()
 instalar.descargar_modelo = lambda base, modelo: descargas.append(modelo) or True
 con_grafica(8.0)
-codigo, texto = lectorlocal_dice("modelo")
-espera("lectorlocal modelo: el de ahora (auto) y los que se pueden elegir, con lo medido de cada uno",
+codigo, texto = alreaidy_dice("modelo")
+espera("alreaidy modelo: el de ahora (auto) y los que se pueden elegir, con lo medido de cada uno",
        codigo == 0 and "> auto" in texto and "ninguno" in texto and "responde bien (medido)" in texto
        and "no sirven" in texto and re.search(r"qwen2\.5-coder:7b +4,7 GB  descargado", texto) is not None, texto)
 analizada = g.leer_seccion(config)["grafica"]["analizada"]
-codigo, texto = lectorlocal_dice("modelo", "ninguno")
+codigo, texto = alreaidy_dice("modelo", "ninguno")
 sec = g.leer_seccion(config)
-espera("lectorlocal modelo ninguno: lo guarda sin tocar el analisis de la grafica (ni su fecha) y dice lo que cambia",
+espera("alreaidy modelo ninguno: lo guarda sin tocar el analisis de la grafica (ni su fecha) y dice lo que cambia",
        codigo == 0 and sec["modelo"] == "ninguno" and sec["recomendado"]["nivel"] == "rapida"
        and sec["grafica"]["analizada"] == analizada and "sin IA" in texto and "conversacion nueva" in texto, (sec, texto))
-codigo, texto = lectorlocal_dice("modelo", "qwen2.5-coder:3b")
+codigo, texto = alreaidy_dice("modelo", "qwen2.5-coder:3b")
 espera("elegir el 3b avisa de que sus respuestas no sirven, y cual es el recomendado",
        g.leer_seccion(config)["modelo"] == "qwen2.5-coder:3b" and "Ojo" in texto and "qwen2.5-coder:7b" in texto, texto)
 stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante (por ejemplo, lo lanza el agente)
-codigo, texto = lectorlocal_dice("modelo", "qwen2.5-coder:14b")
-espera("un modelo sin descargar, sin nadie delante: no lo descarga, y dice que lo hara LectorLocal al usarlo",
+codigo, texto = alreaidy_dice("modelo", "qwen2.5-coder:14b")
+espera("un modelo sin descargar, sin nadie delante: no lo descarga, y dice que lo hara Alreaidy al usarlo",
        codigo == 0 and not descargas and "la primera vez que lo use" in texto, texto)
-os.environ["LECTORLOCAL_SI"] = "1"
-lectorlocal_dice("modelo", "qwen2.5-coder:14b")
-del os.environ["LECTORLOCAL_SI"]
+os.environ["ALREAIDY_SI"] = "1"
+alreaidy_dice("modelo", "qwen2.5-coder:14b")
+del os.environ["ALREAIDY_SI"]
 espera("y si se le dice que si, lo descarga ya", descargas == ["qwen2.5-coder:14b"], descargas)
 sys.stdin = stdin_antes
-codigo, texto = lectorlocal_dice("modelo", "mal nombre!")
+codigo, texto = alreaidy_dice("modelo", "mal nombre!")
 espera("un nombre que no es de un modelo: lo dice y no cambia nada",
        codigo == 2 and "no parece" in texto and g.leer_seccion(config)["modelo"] == "qwen2.5-coder:14b", texto)
-codigo, texto = lectorlocal_dice("modelo", "AUTO")
-espera("lectorlocal modelo auto: vuelve al recomendado y dice cual es",
+codigo, texto = alreaidy_dice("modelo", "AUTO")
+espera("alreaidy modelo auto: vuelve al recomendado y dice cual es",
        g.leer_seccion(config)["modelo"] == "auto" and "(ahora, qwen2.5-coder:7b)" in texto, texto)
-g.modelos_instalados, lectorlocal.ollama_local, instalar.descargar_modelo = guardados
+g.modelos_instalados, alreaidy.ollama_local, instalar.descargar_modelo = guardados
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
-print("\n== Lo que lee el agente al conectarse: como usar LectorLocal y su comando")
+print("\n== Lo que lee el agente al conectarse: como usar Alreaidy y su comando")
 con_bin = tempfile.mkdtemp()
 os.makedirs(os.path.join(con_bin, "bin"))
-open(os.path.join(con_bin, "bin", "lectorlocal.cmd"), "w").close()
+open(os.path.join(con_bin, "bin", "alreaidy.cmd"), "w").close()
 sin_bin = tempfile.mkdtemp()
 espera("el comando va con su ruta entera (la terminal del agente puede no tenerlo aun en el PATH)",
-       s._comando(con_bin) == f'"{os.path.join(con_bin, "bin", "lectorlocal.cmd")}"', s._comando(con_bin))
-espera("sin bin (una copia de desarrollo), con su Python y el paquete lectorlocal",
+       s._comando(con_bin) == f'"{os.path.join(con_bin, "bin", "alreaidy.cmd")}"', s._comando(con_bin))
+espera("sin bin (una copia de desarrollo), con su Python y el paquete alreaidy",
        s._comando(sin_bin) == f'"{os.path.join(sin_bin, ".venv", "Scripts", "python.exe")}" '
-                              f'"{os.path.join(sin_bin, "lectorlocal")}"', s._comando(sin_bin))
+                              f'"{os.path.join(sin_bin, "alreaidy")}"', s._comando(sin_bin))
 texto = s._instrucciones()
 espera("las instrucciones dicen por donde empezar, como cambiar los ajustes y que desinstalar solo si se pide",
        "mapa_archivo" in texto and "buscar_en_archivo" in texto and "modelo auto|ninguno" in texto
@@ -1291,8 +1291,8 @@ espera("las instrucciones dicen por donde empezar, como cambiar los ajustes y qu
 espera("y son cortas: van en todas las conversaciones (menos de 600 caracteres, unos 150 tokens)", len(texto) < 600,
        len(texto))
 
-print("\n== lectorlocal desinstalar (todo lo que borra, simulado)")
-otra_copia = tempfile.mkdtemp()  # otra copia de LectorLocal que sigue existiendo (como la de desarrollo)
+print("\n== alreaidy desinstalar (todo lo que borra, simulado)")
+otra_copia = tempfile.mkdtemp()  # otra copia de Alreaidy que sigue existiendo (como la de desarrollo)
 open(os.path.join(otra_copia, "servidor_mcp.py"), "w").close()
 servidor_otra = os.path.join(otra_copia, "servidor_mcp.py")
 casa = tempfile.mkdtemp()
@@ -1300,14 +1300,14 @@ toml = os.path.join(casa, "config.toml")
 codex_antes = os.environ.get("CODEX_HOME")
 os.environ["CODEX_HOME"] = casa
 mio = '[mcp_servers.otro]\ncommand = "otro.exe"\n'
-espera("config.toml sin LectorLocal: quita su bloque y las tablas puestas a mano; lo demas, tal cual",
-       instalar.config_codex_sin(instalar.config_codex(mio) + "[mcp_servers.lectorlocal.env]\nX = '1'\n") == mio)
+espera("config.toml sin Alreaidy: quita su bloque y las tablas puestas a mano; lo demas, tal cual",
+       instalar.config_codex_sin(instalar.config_codex(mio) + "[mcp_servers.alreaidy.env]\nX = '1'\n") == mio)
 with open(toml, "w", encoding="utf-8") as f:
     f.write(instalar.config_codex(mio))
 with contextlib.redirect_stdout(io.StringIO()):
     r = instalar.quitar_de_codex()
 espera("quitar de Codex: el config.toml queda como antes de instalar", r is True and open(toml, encoding="utf-8").read() == mio)
-ajeno = mio + f"[mcp_servers.lectorlocal]\ncommand = 'python.exe'\nargs = ['{servidor_otra}']\n"
+ajeno = mio + f"[mcp_servers.alreaidy]\ncommand = 'python.exe'\nargs = ['{servidor_otra}']\n"
 with open(toml, "w", encoding="utf-8") as f:
     f.write(ajeno)
 salida = io.StringIO()
@@ -1341,11 +1341,11 @@ subprocess.run = claude_con(instalar.SERVIDOR)
 with contextlib.redirect_stdout(io.StringIO()):
     instalar.quitar_de_claude_code(solo_esta=True)
 espera("y el de esta copia, si", "remove" in llamadas_claude, llamadas_claude)
-lista = (f"lectorlocal: C:/x/python.exe {instalar.SERVIDOR.replace(os.sep, '/')} - Connected\n"
-         f"lectorlocal-prueba: C:/y/python.exe {servidor_otra.replace(os.sep, '/')} - Connected\n"
+lista = (f"alreaidy: C:/x/python.exe {instalar.SERVIDOR.replace(os.sep, '/')} - Connected\n"
+         f"alreaidy-prueba: C:/y/python.exe {servidor_otra.replace(os.sep, '/')} - Connected\n"
          "borrada: C:/z/python.exe C:/no/existe/servidor_mcp.py - Failed\n")
 subprocess.run = claude_con("", lista)
-espera("reconoce otras copias de LectorLocal registradas con cualquier nombre (y no cuenta esta ni las borradas)",
+espera("reconoce otras copias de Alreaidy registradas con cualquier nombre (y no cuenta esta ni las borradas)",
        [os.path.normcase(c) for c in instalar.otras_copias()] == [os.path.normcase(otra_copia)], instalar.otras_copias())
 instalar._claude, subprocess.run = guardados
 if codex_antes is None:
@@ -1382,16 +1382,16 @@ class OllamaParaDesinstalar:
 
 hecho = {}
 guardados = (instalar.quitar_de_claude_code, instalar.quitar_de_codex, instalar.quitar_comando, instalar.otras_copias,
-             instalar.desinstalar_ollama, lectorlocal._procesos_en, lectorlocal._programar_borrado,
-             lectorlocal.ollama_local, lectorlocal.AQUI, g.modelos_instalados)
+             instalar.desinstalar_ollama, alreaidy._procesos_en, alreaidy._programar_borrado,
+             alreaidy.ollama_local, alreaidy.AQUI, g.modelos_instalados)
 instalar.quitar_de_claude_code = lambda solo_esta=False: hecho.setdefault("claude", solo_esta) or True
 instalar.quitar_de_codex = lambda: hecho.setdefault("codex", True)
 instalar.quitar_comando = lambda: hecho.setdefault("path", True)
 instalar.desinstalar_ollama = lambda: hecho.setdefault("ollama", True)
-lectorlocal._programar_borrado = lambda carpeta: hecho.setdefault("carpeta", carpeta)
-lectorlocal.ollama_local = ollama_desinst = OllamaParaDesinstalar()
-lectorlocal.AQUI = instalada = tempfile.mkdtemp()  # una copia con carpeta propia, sin .git
-shutil.copy(os.path.join(LECTOR, "pyproject.toml"), instalada)
+alreaidy._programar_borrado = lambda carpeta: hecho.setdefault("carpeta", carpeta)
+alreaidy.ollama_local = ollama_desinst = OllamaParaDesinstalar()
+alreaidy.AQUI = instalada = tempfile.mkdtemp()  # una copia con carpeta propia, sin .git
+shutil.copy(os.path.join(RAIZ, "pyproject.toml"), instalada)
 g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
 con_grafica(8.0)
 
@@ -1400,8 +1400,8 @@ def desinstalar(*argumentos, otras=(), procesos=()):
     hecho.clear()
     OllamaParaDesinstalar.borrados = []
     instalar.otras_copias = lambda: list(otras)
-    lectorlocal._procesos_en = lambda carpeta: list(procesos)
-    return lectorlocal_dice("desinstalar", *argumentos)
+    alreaidy._procesos_en = lambda carpeta: list(procesos)
+    return alreaidy_dice("desinstalar", *argumentos)
 
 
 stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
@@ -1413,33 +1413,33 @@ espera("desinstalar si: lo quita de los agentes y del PATH, borra el modelo (por
        "defecto no) y borra la carpeta al acabar",
        codigo == 0 and hecho.get("claude") is True and hecho.get("codex") and hecho.get("path")
        and ollama_desinst.borrados == ["qwen2.5-coder:7b"] and "ollama" not in hecho
-       and hecho.get("carpeta") == instalada and "LectorLocal desinstalado" in texto, (hecho, texto))
+       and hecho.get("carpeta") == instalada and "Alreaidy desinstalado" in texto, (hecho, texto))
 codigo, texto = desinstalar("si", otras=[otra_copia])
-espera("si otra copia de LectorLocal sigue registrada, no borra el modelo (lo comparten)",
-       not ollama_desinst.borrados and "Otra copia de LectorLocal" in texto and hecho.get("carpeta"), texto)
+espera("si otra copia de Alreaidy sigue registrada, no borra el modelo (lo comparten)",
+       not ollama_desinst.borrados and "Otra copia de Alreaidy" in texto and hecho.get("carpeta"), texto)
 codigo, texto = desinstalar("si", procesos=["python.exe"])
 espera("si una conversacion abierta usa la carpeta, no la borra: dice que se cierre y que se borre a mano",
        codigo == 1 and "carpeta" not in hecho and "No la puedo borrar aun" in texto and instalada in texto, texto)
-lectorlocal.AQUI = con_pip  # site-packages: borrarla seria borrar todos los paquetes de Python del usuario
+alreaidy.AQUI = con_pip  # site-packages: borrarla seria borrar todos los paquetes de Python del usuario
 codigo, texto = desinstalar("si")
 espera("instalado con pip, NUNCA borra la carpeta (es la de todos los paquetes de Python): dice como quitarlo con pip",
-       codigo == 1 and "carpeta" not in hecho and "-m pip uninstall lectorlocal" in texto
+       codigo == 1 and "carpeta" not in hecho and "-m pip uninstall alreaidy" in texto
        and "borra esta carpeta" not in texto, (hecho, texto))
-lectorlocal.AQUI = instalada
+alreaidy.AQUI = instalada
 os.makedirs(os.path.join(instalada, ".git"))
 codigo, texto = desinstalar("si")
 espera("una copia de desarrollo (con .git): la quita de todo, pero la carpeta no la borra",
        codigo == 0 and "carpeta" not in hecho and "copia de desarrollo" in texto and hecho.get("claude"), texto)
 sys.stdin = stdin_antes
 (instalar.quitar_de_claude_code, instalar.quitar_de_codex, instalar.quitar_comando, instalar.otras_copias,
- instalar.desinstalar_ollama, lectorlocal._procesos_en, lectorlocal._programar_borrado,
- lectorlocal.ollama_local, lectorlocal.AQUI, g.modelos_instalados) = guardados
+ instalar.desinstalar_ollama, alreaidy._procesos_en, alreaidy._programar_borrado,
+ alreaidy.ollama_local, alreaidy.AQUI, g.modelos_instalados) = guardados
 espera("en una carpeta que nadie usa no hay programas ejecutandose (lo mira Windows de verdad)",
-       lectorlocal._procesos_en(tempfile.mkdtemp()) == [])
+       alreaidy._procesos_en(tempfile.mkdtemp()) == [])
 borrable = os.path.join(tempfile.mkdtemp(), "Carpeta con espacios")  # una ruta con espacios, como muchas de usuario
 os.makedirs(os.path.join(borrable, "dentro"))
 open(os.path.join(borrable, "dentro", "algo.txt"), "w").close()
-lectorlocal._programar_borrado(borrable)
+alreaidy._programar_borrado(borrable)
 for _ in range(40):  # unos 3 s de espera y el borrado
     if not os.path.exists(borrable):
         break
@@ -1462,7 +1462,7 @@ def arrancar(*rutas):
     entorno = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     if rutas:
         entorno["PYTHONPATH"] = os.pathsep.join(rutas)
-    p = subprocess.run([sys.executable, "-S", os.path.join(LECTOR, "servidor_mcp.py")], capture_output=True,
+    p = subprocess.run([sys.executable, "-S", os.path.join(RAIZ, "servidor_mcp.py")], capture_output=True,
                        text=True, env=entorno, stdin=subprocess.DEVNULL, timeout=60)
     return p.returncode, p.stderr.strip()
 
@@ -1477,15 +1477,15 @@ shutil.rmtree(falso, ignore_errors=True)
 
 
 def timeout_con(valor):
-    """El TIMEOUT con el que arranca el servidor si LECTOR_TIMEOUT vale esto (o el error, si no arranca)."""
-    entorno = dict(os.environ, LECTOR_TIMEOUT=valor, PYTHONPATH=os.pathsep.join([os.path.join(AQUI, "stub"), LECTOR]))
-    p = subprocess.run([sys.executable, "-B", "-c", "from lectorlocal import servidor; print(servidor.TIMEOUT)"],
+    """El TIMEOUT con el que arranca el servidor si ALREAIDY_TIMEOUT vale esto (o el error, si no arranca)."""
+    entorno = dict(os.environ, ALREAIDY_TIMEOUT=valor, PYTHONPATH=os.pathsep.join([os.path.join(AQUI, "stub"), RAIZ]))
+    p = subprocess.run([sys.executable, "-B", "-c", "from alreaidy import servidor; print(servidor.TIMEOUT)"],
                        capture_output=True, text=True, env=entorno, stdin=subprocess.DEVNULL, timeout=60)
     return p.stdout.strip() if p.returncode == 0 else p.stderr.strip()[-200:]
 
 
 valores = {v: timeout_con(v) for v in ("900", "diez", "", "0", "-5")}
-espera("LECTOR_TIMEOUT: un numero lo usa; texto, vacio, 0 o negativo no impiden arrancar (usa 600)",
+espera("ALREAIDY_TIMEOUT: un numero lo usa; texto, vacio, 0 o negativo no impiden arrancar (usa 600)",
        valores == {"900": "900", "diez": "600", "": "600", "0": "600", "-5": "600"}, valores)
 
 print(f"\nRESULTADO: {ok} OK, {ko} fallos")

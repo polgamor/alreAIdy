@@ -1,5 +1,5 @@
 # Ajustes de la app de préstamos de la biblioteca.
-# Ejemplo inventado para las pruebas de LectorLocal: no es de ningún proyecto real.
+# Ejemplo inventado para las pruebas de Alreaidy: no es de ningún proyecto real.
 
 nombre: "Biblioteca Municipal"
 entorno: pruebas            # pruebas | produccion

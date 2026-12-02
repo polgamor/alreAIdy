@@ -1,5 +1,5 @@
 @echo off
-rem LectorLocal: instalacion con doble clic. Hace lo mismo que "python instalar.py".
+rem Alreaidy: instalacion con doble clic. Hace lo mismo que "python instalar.py".
 cd /d "%~dp0"
 where py >nul 2>nul
 if not errorlevel 1 (

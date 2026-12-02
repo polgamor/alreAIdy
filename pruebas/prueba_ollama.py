@@ -12,9 +12,9 @@ import sys
 import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-LECTOR = os.path.dirname(AQUI)
-sys.path.insert(0, LECTOR)
-from lectorlocal import servidor as s  # noqa: E402
+RAIZ = os.path.dirname(AQUI)
+sys.path.insert(0, RAIZ)
+from alreaidy import servidor as s  # noqa: E402
 
 API = os.path.join(AQUI, "ejemplos", "api.php")
 # Lo que tiene que decir cada respuesta de preguntar_a_archivo, en el orden del codigo: (dato, expresion que lo

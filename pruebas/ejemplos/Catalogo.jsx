@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import FichaLibro from './FichaLibro.jsx';
 
 // Catálogo de la biblioteca: busca libros, enseña si están disponibles y deja llevarse uno.
-// Ejemplo inventado para las pruebas de LectorLocal: no es de ningún proyecto real.
+// Ejemplo inventado para las pruebas de Alreaidy: no es de ningún proyecto real.
 
 const ESTADOS = {
   disponible: 'Disponible',
