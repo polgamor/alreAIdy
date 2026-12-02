@@ -8,9 +8,9 @@ No hace falta ejecutarlo a mano: lo hace el instalador y, despues, el servidor, 
 repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
 Reconoce graficas NVIDIA, AMD e Intel (estas dos, sin probar). La IA necesita una dedicada de
 6 GB o mas (recomendado 8 GB); con menos, integrada o ninguna, LectorLocal funciona sin IA.
-Los ajustes van en proyecto.yaml si la carpeta tiene ficha de Agentic OS, y si no
-en lector.yaml (se crea solo). No toca tu eleccion: si pones un modelo en vez de
-'auto', se respeta.
+Los ajustes van en lector.yaml (se crea solo; donde, en ruta_config), o en proyecto.yaml si la
+carpeta de LectorLocal tiene ficha de Agentic OS. No toca tu eleccion: si pones un modelo en vez
+de 'auto', se respeta.
 Solo usa la biblioteca estandar de Python.
 """
 import datetime
@@ -27,14 +27,32 @@ AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta
 OLLAMA = os.environ.get("LECTOR_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
 
 
+def carpeta_propia(carpeta: str = AQUI) -> bool:
+    """Si la carpeta es solo de LectorLocal (un clon o un zip descomprimido): tiene su pyproject.toml. Con pip
+    no lo es: el paquete va a site-packages, con todos los demas paquetes de Python del usuario, y ahi
+    LectorLocal no guarda ni borra nada. Ante la duda, no es suya."""
+    try:
+        with open(os.path.join(carpeta, "pyproject.toml"), encoding="utf-8") as f:
+            return re.search(r'^name = "lectorlocal"\s*$', f.read(), re.M) is not None
+    except (OSError, ValueError):
+        return False
+
+
+def carpeta_datos() -> str:
+    """La carpeta de LectorLocal en el PC de cada uno, fuera del paquete: %LOCALAPPDATA%\\LectorLocal."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "LectorLocal")
+
+
 def ruta_config(carpeta: str = AQUI) -> str:
-    """Donde van los ajustes: con Agentic OS, en la ficha del proyecto (proyecto.yaml),
-    para gestionarlos alli; si no, en lector.yaml, que se crea solo."""
+    """Donde van los ajustes. Instalado con pip, en lector.yaml de carpeta_datos(): sobrevive a actualizar el
+    paquete. En una copia con carpeta propia, en ella: en la ficha del proyecto (proyecto.yaml) si la hay
+    (Agentic OS), para gestionarlos alli, y si no en su lector.yaml. El archivo se crea solo."""
+    if not carpeta_propia(carpeta):
+        return os.path.join(carpeta_datos(), "lector.yaml")
     ficha = os.path.join(carpeta, "proyecto.yaml")
     return ficha if os.path.isfile(ficha) else os.path.join(carpeta, "lector.yaml")
 
-
-FICHA = ruta_config()
 
 # Modelos para leer codigo, de mas a menos capaz: (nombre en Ollama, GB de pesos en
 # Q4 como los da Ollama, KB de cache por token). La cache sale de la arquitectura de
@@ -374,6 +392,7 @@ def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict)
     if not os.path.isfile(ruta):
         cabecera = ("# Ajustes de LectorLocal. Se crean solos al instalar y se rehacen si cambias de grafica:\n"
                     "# no hace falta tocarlos. Para fijar otro modelo, cambia 'auto' por su nombre.\n")
+        os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
         with open(ruta, "w", encoding="utf-8", newline="") as f:
             f.write(cabecera)
     with open(ruta, encoding="utf-8", newline="") as f:
@@ -415,7 +434,8 @@ def elegir(ruta: str, **cambios) -> dict:
 
 # ---------------------------------------------------------------- todo junto
 
-def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = FICHA, grafica: dict = None):
+def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = None, grafica: dict = None):
+    ruta = ruta or ruta_config()
     grafica = grafica or detectar_grafica()
     recomendado = recomendar(grafica, modelos_instalados())
     if guardar:

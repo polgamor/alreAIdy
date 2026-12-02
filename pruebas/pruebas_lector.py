@@ -595,10 +595,27 @@ espera("aos.js (que solo lee lo que no tiene sangria) sigue viendo lo mismo, mas
        and arriba["lector"] == "", arriba)
 
 print("\n== Preparacion automatica del servidor, con la grafica y Ollama simulados")
-con_ao, sin_ao = tempfile.mkdtemp(), tempfile.mkdtemp()
-open(os.path.join(con_ao, "proyecto.yaml"), "w").write('nombre: "X"\n')
-espera("con Agentic OS (hay proyecto.yaml) los ajustes van ahi; sin el, a lector.yaml",
-       g.ruta_config(con_ao).endswith("proyecto.yaml") and g.ruta_config(sin_ao) == os.path.join(sin_ao, "lector.yaml"))
+con_ao, sin_ao, con_pip = tempfile.mkdtemp(), tempfile.mkdtemp(), tempfile.mkdtemp()
+for carpeta in (con_ao, sin_ao):  # copias con carpeta propia: un clon o un zip de LectorLocal
+    shutil.copy(os.path.join(LECTOR, "pyproject.toml"), carpeta)
+with open(os.path.join(con_pip, "pyproject.toml"), "w") as f:  # site-packages, con el que se ha dejado otro paquete
+    f.write('[project]\nname = "otro"\ndependencies = ["lectorlocal"]\n')
+for carpeta in (con_ao, con_pip):
+    with open(os.path.join(carpeta, "proyecto.yaml"), "w") as f:
+        f.write('nombre: "X"\n')
+espera("una copia con carpeta propia guarda los ajustes en ella: en proyecto.yaml con Agentic OS y, sin el, en lector.yaml",
+       g.ruta_config(con_ao) == os.path.join(con_ao, "proyecto.yaml")
+       and g.ruta_config(sin_ao) == os.path.join(sin_ao, "lector.yaml"), (g.ruta_config(con_ao), g.ruta_config(sin_ao)))
+local_antes, os.environ["LOCALAPPDATA"] = os.environ.get("LOCALAPPDATA"), os.path.join(con_pip, "Local")
+ruta_pip = g.ruta_config(con_pip)
+espera("instalado con pip, en %LOCALAPPDATA%\\LectorLocal, y nunca en la carpeta de los paquetes de Python",
+       ruta_pip == os.path.join(con_pip, "Local", "LectorLocal", "lector.yaml"), ruta_pip)
+g.guardar_seccion(ruta_pip, {}, nvidia(8.0, 0.2), g.recomendar(nvidia(8.0, 0.2), todos))
+espera("y esa carpeta se crea sola", g.leer_seccion(ruta_pip)["recomendado"]["modelo"] == "qwen2.5-coder:7b")
+if local_antes is None:
+    del os.environ["LOCALAPPDATA"]
+else:
+    os.environ["LOCALAPPDATA"] = local_antes
 config = os.path.join(sin_ao, "lector.yaml")
 g.ruta_config = lambda carpeta=None: config
 g.detectar_grafica = lambda: nvidia(8.0, 0.2)
@@ -1373,7 +1390,8 @@ instalar.quitar_comando = lambda: hecho.setdefault("path", True)
 instalar.desinstalar_ollama = lambda: hecho.setdefault("ollama", True)
 lectorlocal._programar_borrado = lambda carpeta: hecho.setdefault("carpeta", carpeta)
 lectorlocal.ollama_local = ollama_desinst = OllamaParaDesinstalar()
-lectorlocal.AQUI = instalada = tempfile.mkdtemp()  # una instalacion normal: sin .git
+lectorlocal.AQUI = instalada = tempfile.mkdtemp()  # una copia con carpeta propia, sin .git
+shutil.copy(os.path.join(LECTOR, "pyproject.toml"), instalada)
 g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
 con_grafica(8.0)
 
@@ -1402,6 +1420,12 @@ espera("si otra copia de LectorLocal sigue registrada, no borra el modelo (lo co
 codigo, texto = desinstalar("si", procesos=["python.exe"])
 espera("si una conversacion abierta usa la carpeta, no la borra: dice que se cierre y que se borre a mano",
        codigo == 1 and "carpeta" not in hecho and "No la puedo borrar aun" in texto and instalada in texto, texto)
+lectorlocal.AQUI = con_pip  # site-packages: borrarla seria borrar todos los paquetes de Python del usuario
+codigo, texto = desinstalar("si")
+espera("instalado con pip, NUNCA borra la carpeta (es la de todos los paquetes de Python): dice como quitarlo con pip",
+       codigo == 1 and "carpeta" not in hecho and "-m pip uninstall lectorlocal" in texto
+       and "borra esta carpeta" not in texto, (hecho, texto))
+lectorlocal.AQUI = instalada
 os.makedirs(os.path.join(instalada, ".git"))
 codigo, texto = desinstalar("si")
 espera("una copia de desarrollo (con .git): la quita de todo, pero la carpeta no la borra",

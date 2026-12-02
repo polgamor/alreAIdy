@@ -17,8 +17,8 @@ se descarga, y si cambias de grafica (otro PC) se vuelve a analizar.
 
 Arranque: python -m lectorlocal.servidor (o servidor_mcp.py, en la carpeta de LectorLocal).
 
-Modelo y ajustes: seccion 'lector' de proyecto.yaml (con Agentic OS) o de
-lector.yaml (sin el; se crea solo). Se leen en cada llamada. 'auto' usa lo que
+Modelo y ajustes: seccion 'lector' de lector.yaml (se crea solo; con Agentic OS, de
+proyecto.yaml). Donde esta, en lectorlocal.grafica.ruta_config. Se leen en cada llamada. 'auto' usa lo que
 lectorlocal.grafica recomienda para la grafica. Las variables de entorno, si las
 pones, mandan sobre el archivo:
   LECTOR_MODELO    modelo de Ollama, o 'ninguno' para no usar la IA

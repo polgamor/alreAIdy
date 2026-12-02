@@ -97,7 +97,7 @@ Con `lectorlocal modelo <nombre>`, donde `<nombre>` puede ser:
 - `ninguno`: sin IA, aunque tu gráfica dé para ella.
 - El nombre de un modelo de Ollama, por ejemplo `qwen2.5-coder:7b` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 10 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
 
-Si el modelo no está descargado, te pregunta si lo descarga. El ajuste se guarda en `lector.yaml`, en la carpeta de LectorLocal; también lo puedes cambiar ahí a mano.
+Si el modelo no está descargado, te pregunta si lo descarga. El ajuste se guarda en `%LOCALAPPDATA%\LectorLocal\lector.yaml`; también lo puedes cambiar ahí a mano.
 
 ## Desinstalar
 

@@ -317,6 +317,9 @@ def _borrar_carpeta() -> bool:
     if os.path.exists(os.path.join(AQUI, ".git")):
         print("  Es una copia de desarrollo (tiene .git): no la borro.")
         return True
+    if not analizar_grafica.carpeta_propia(AQUI):  # site-packages: los paquetes de Python del usuario
+        print(f"  Se instalo con pip, asi que la quita pip:\n    \"{sys.executable}\" -m pip uninstall lectorlocal")
+        return False
     procesos = _procesos_en(AQUI)
     if procesos:
         print(f"  No la puedo borrar aun: la estan usando {len(procesos)} programa(s) ({', '.join(sorted(set(procesos)))}),"
@@ -336,7 +339,8 @@ def desinstalar(argumentos=()) -> int:
     print(f"Desinstalar LectorLocal ({NOMBRE}) de {AQUI}:\n"
           "  - lo quita de Claude Code, de Codex y del PATH (lo que sea de esta copia)\n"
           + ("  - no borra la carpeta: es una copia de desarrollo (tiene .git)\n" if desarrollo else
-             "  - borra esta carpeta\n")
+             "  - borra esta carpeta\n" if analizar_grafica.carpeta_propia(AQUI) else
+             "  - te dice como quitar el paquete con pip\n")
           + "  - y te pregunta si borra el modelo de IA (por defecto, si) y si desinstala Ollama (por defecto, no)\n")
     if not sin_preguntar and not instalar.preguntar("Sigo?", False):
         print("No he tocado nada.")
