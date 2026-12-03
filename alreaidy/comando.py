@@ -1,28 +1,27 @@
-"""El comando alreaidy: lo pone el instalador en tu PATH (bin\\alreaidy.cmd), asi que funciona en
-cualquier ventana nueva de cmd o PowerShell.
+"""El comando alreaidy. 'py -m alreaidy instalar' lo deja en tu PATH, y desde entonces funciona en cualquier
+ventana nueva de cmd o PowerShell.
 
     alreaidy            el estado: tu grafica, el modelo de IA y en que agentes esta activo
+    alreaidy instalar   termina la instalacion despues de pip: grafica, Ollama, agentes y este comando
     alreaidy modelo     los modelos que puedes elegir; con un nombre (auto, ninguno...), lo pone
     alreaidy activar    lo pone en Claude Code y en Codex (en los que tengas)
     alreaidy desactivar lo quita de ellos, sin borrar nada
     alreaidy desinstalar  lo quita de este PC (pregunta antes)
     alreaidy ayuda      lo que puede hacer
 
-Tambien se puede lanzar a mano:  .venv\\Scripts\\python.exe -m alreaidy  (desde la carpeta de Alreaidy)
+Sin el comando, es lo mismo:  py -m alreaidy ...
 Solo usa la biblioteca estandar de Python (y los modulos de Alreaidy).
 """
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 
+from . import __version__
 from . import grafica as analizar_grafica
 from . import instalar
 from . import ollama_local
-
-AQUI = instalar.AQUI  # la carpeta de Alreaidy (la del paquete)
 
 NOMBRE = instalar.NOMBRE
 
@@ -43,7 +42,7 @@ def _claude_code() -> str:
                        errors="replace")
     if r.returncode != 0:
         return f"no activo ({NOMBRE} activar)"
-    if instalar._registrado_igual(r.stdout, [instalar.PY_VENV, instalar.SERVIDOR]):
+    if instalar._registrado_igual(r.stdout, [instalar.PYTHON, instalar.SERVIDOR]):
         return "activo"
     return f"activo, pero con otra copia de Alreaidy ({instalar._campo(r.stdout, 'Args')})"
 
@@ -90,7 +89,7 @@ def estado(argumentos=()) -> int:
     auto = elegido in (None, "", "auto")
     modelo = str(recomendado.get("modelo") if auto else elegido) if (recomendado or not auto) else ""
 
-    print(f"Alreaidy ({NOMBRE}) en {AQUI}\n")
+    print(f"Alreaidy {__version__} ({NOMBRE}) en {instalar.PAQUETE}\n")
     if grafica:
         nivel = str(recomendado.get("motivo", "")).split(":")[0] or "?"
         print(f"  Grafica:      {grafica.get('nombre', '?')} ({_gb(grafica.get('vram_gb'))} GB): {nivel.lower()}")
@@ -117,8 +116,19 @@ def estado(argumentos=()) -> int:
     print(f"  Claude Code:  {_claude_code()}")
     print(f"  Codex:        {_codex()}")
     print(f"  Ajustes:      {ruta} (seccion alreaidy)")
+    if not grafica:
+        print(f"\nPara terminar de instalarlo, escribe: {instalar.OTRA_VEZ}")
     print(f"\nEscribe '{NOMBRE} ayuda' para ver lo que puedes hacer.")
     return 0
+
+
+def instalar_aqui(argumentos=()) -> int:
+    """Termina la instalacion despues de pip. Con 'si', sin preguntar."""
+    return instalar.main(sin_preguntar=_dice_si(argumentos))
+
+
+def _dice_si(argumentos) -> bool:
+    return any(a.lower().lstrip("-/") == "si" for a in argumentos) or os.environ.get("ALREAIDY_SI") == "1"
 
 
 def _en_agentes(activo: bool) -> int:
@@ -219,7 +229,7 @@ def _poner_modelo(ruta: str, nuevo: str) -> int:
         if completo not in _instalados():
             base = analizar_grafica.OLLAMA
             if not (ollama_local.ejecutable() or ollama_local.abierto(base)):
-                print("Para la IA hace falta Ollama, y no esta instalado: vuelve a ejecutar el instalador.")
+                print(f"Para la IA hace falta Ollama, y no esta instalado. Escribe: {instalar.OTRA_VEZ}")
             elif instalar.preguntar(f"{completo} no esta descargado. Lo descargo ahora?", True, sin_consola=False):
                 if ollama_local.abrir(base):
                     instalar.descargar_modelo(base, completo)
@@ -275,72 +285,14 @@ def _borrar_modelo(modelo: str, otras: list, sin_preguntar: bool) -> None:
         print(f"  Lo dejo. Para borrarlo despues: ollama rm {modelo}")
 
 
-def _procesos_en(carpeta: str) -> list:
-    """Los programas que se estan ejecutando desde la carpeta (menos este): los servidores de Alreaidy
-    de las conversaciones abiertas de Claude Code o Codex. Mientras sigan, la carpeta no se puede borrar."""
-    orden = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | "
-             "Select-Object ProcessId, Name, ExecutablePath | ConvertTo-Json -Compress")
-    try:
-        salida = subprocess.run(["powershell", "-NoProfile", "-Command", orden], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=60).stdout
-        procesos = json.loads(salida) if salida.strip() else []
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return []
-    dentro = os.path.normcase(os.path.abspath(carpeta)) + os.sep
-    # este proceso y su padre: el python.exe de .venv es un lanzador que abre el Python de verdad y espera
-    return [p.get("Name", "?") for p in ([procesos] if isinstance(procesos, dict) else procesos)
-            if p.get("ProcessId") not in (os.getpid(), os.getppid())
-            and os.path.normcase(str(p.get("ExecutablePath") or "")).startswith(dentro)]
-
-
-def _programar_borrado(carpeta: str) -> None:
-    """Borra la carpeta unos segundos despues de acabar este comando: ahora no se puede, porque este mismo
-    Python esta dentro de ella."""
-    # Lo borra pythonw.exe (el Python que nunca abre ventana) de la instalacion de Python, fuera de esta
-    # carpeta. Antes era 'cmd /c ping ... & rmdir': con DETACHED_PROCESS abria una ventana visible para el
-    # ping (el 30-11, en medio de la pantalla de Pol), y las comillas de la ruta llegaban mal a cmd.
-    python = os.path.join(sys.base_prefix, "pythonw.exe")
-    if not os.path.isfile(python):
-        python = os.path.join(sys.base_prefix, "python.exe")
-    codigo = ("import shutil, sys, time\n"
-              "time.sleep(3)\n"  # a que acaben este comando y su ventana
-              "for _ in range(5):\n"
-              "    shutil.rmtree(sys.argv[1], ignore_errors=True)\n"
-              "    if not __import__('os').path.exists(sys.argv[1]): break\n"
-              "    time.sleep(1)\n")
-    subprocess.Popen([python, "-I", "-c", codigo, carpeta], cwd=os.environ.get("TEMP") or os.path.expanduser("~"),
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                     creationflags=0x00000200 | 0x08000000)  # grupo propio y sin ventana
-
-
-def _borrar_carpeta() -> bool:
-    if os.path.exists(os.path.join(AQUI, ".git")):
-        print("  Es una copia de desarrollo (tiene .git): no la borro.")
-        return True
-    if not analizar_grafica.carpeta_propia(AQUI):  # site-packages: los paquetes de Python del usuario
-        print(f"  Se instalo con pip, asi que la quita pip:\n    \"{sys.executable}\" -m pip uninstall alreaidy")
-        return False
-    procesos = _procesos_en(AQUI)
-    if procesos:
-        print(f"  No la puedo borrar aun: la estan usando {len(procesos)} programa(s) ({', '.join(sorted(set(procesos)))}),"
-              " seguramente conversaciones abiertas de Claude Code o Codex. Cierralas y borra a mano la carpeta\n"
-              f"    {AQUI}")
-        return False
-    _programar_borrado(AQUI)
-    print("  Se borra en unos segundos, cuando acabe este comando.")
-    return True
-
-
 def desinstalar(argumentos=()) -> int:
     """Quita Alreaidy de este PC. Con 'si', sin preguntar (con lo de por defecto)."""
-    sin_preguntar = (any(a.lower().lstrip("-/") == "si" for a in argumentos)
-                     or os.environ.get("ALREAIDY_SI") == "1")
-    desarrollo = os.path.exists(os.path.join(AQUI, ".git"))
-    print(f"Desinstalar Alreaidy ({NOMBRE}) de {AQUI}:\n"
+    sin_preguntar = _dice_si(argumentos)
+    propia = analizar_grafica.carpeta_propia(instalar.AQUI)
+    print(f"Desinstalar Alreaidy ({NOMBRE}) de {instalar.PAQUETE}:\n"
           "  - lo quita de Claude Code, de Codex y del PATH (lo que sea de esta copia)\n"
-          + ("  - no borra la carpeta: es una copia de desarrollo (tiene .git)\n" if desarrollo else
-             "  - borra esta carpeta\n" if analizar_grafica.carpeta_propia(AQUI) else
-             "  - te dice como quitar el paquete con pip\n")
+          + ("  - no borra la carpeta: esta copia tiene la suya propia\n" if propia else
+             "  - borra sus ajustes y quita el paquete con pip\n")
           + "  - y te pregunta si borra el modelo de IA (por defecto, si) y si desinstala Ollama (por defecto, no)\n")
     if not sin_preguntar and not instalar.preguntar("Sigo?", False):
         print("No he tocado nada.")
@@ -361,8 +313,10 @@ def desinstalar(argumentos=()) -> int:
         resultados.append(instalar.desinstalar_ollama())
     else:
         print("  Lo dejo instalado.")
-    print("La carpeta de Alreaidy:")
-    resultados.append(_borrar_carpeta())
+    print("Los ajustes:")
+    resultados.append(instalar.quitar_ajustes())
+    print("El paquete:")  # lo ultimo: este mismo programa es parte de el
+    resultados.append(instalar.quitar_paquete())
     if False in resultados:
         print("\nHa quedado algo por hacer: mira los mensajes de arriba.")
         return 1
@@ -373,6 +327,7 @@ def desinstalar(argumentos=()) -> int:
 def ayuda(argumentos=()) -> int:
     print(f"{NOMBRE}: el comando de Alreaidy.\n\n"
           f"  {NOMBRE}                   el estado: tu grafica, el modelo de IA y en que agentes esta activo\n"
+          f"  {NOMBRE} instalar          termina la instalacion despues de pip (o la repite: no rompe nada)\n"
           f"  {NOMBRE} modelo            los modelos de IA que puedes elegir, con lo medido de cada uno\n"
           f"  {NOMBRE} modelo <nombre>   usa ese: auto (el recomendado), ninguno (sin IA) o un modelo de Ollama\n"
           f"  {NOMBRE} activar           lo pone en Claude Code y en Codex (en los que tengas)\n"
@@ -383,8 +338,8 @@ def ayuda(argumentos=()) -> int:
     return 0
 
 
-ORDENES = {"estado": estado, "modelo": modelo, "activar": activar, "desactivar": desactivar,
-           "desinstalar": desinstalar, "ayuda": ayuda}
+ORDENES = {"estado": estado, "instalar": instalar_aqui, "modelo": modelo, "activar": activar,
+           "desactivar": desactivar, "desinstalar": desinstalar, "ayuda": ayuda}
 
 
 def main(argumentos: list) -> int:

@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Pol García Moreno" }]
 requires-python = ">=3.10"
-dependencies = ["mcp>=1.2,<3"]  # la 1.x desde la 1.2 (FastMCP) y la 2.x (MCPServer): ver MCP_COMPATIBLE en instalar.py
+dependencies = ["mcp>=1.2,<3"]  # la 1.x desde la 1.2 (FastMCP) y la 2.x (MCPServer); con otra mayor, probarla antes
 keywords = ["mcp", "claude-code", "codex", "ollama", "local-ai", "large-files"]
 classifiers = [
     "Development Status :: 4 - Beta",

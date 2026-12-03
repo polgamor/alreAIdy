@@ -7,7 +7,7 @@ import subprocess
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.path.join(RAIZ, ".venv", "Scripts", "python.exe")
-SERVIDOR = os.path.join(RAIZ, "servidor_mcp.py")
+SERVIDOR = os.path.join(RAIZ, "alreaidy", "servidor_mcp.py")
 EJEMPLOS = os.path.join(RAIZ, "pruebas", "ejemplos")  # archivos inventados: una app de prestamos de una biblioteca
 NOTAS = os.path.join(EJEMPLOS, "NOTAS.md")
 API = os.path.join(EJEMPLOS, "api.php")

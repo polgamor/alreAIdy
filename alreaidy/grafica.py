@@ -2,9 +2,9 @@
 los ajustes con los que Alreaidy no llena la grafica: siempre con margen para
 Windows, VS Code y el navegador, para que todo siga fluido mientras trabajas.
 
-    .venv\\Scripts\\python.exe -m alreaidy.grafica      (en la carpeta de Alreaidy)
+    py -m alreaidy.grafica
 
-No hace falta ejecutarlo a mano: lo hace el instalador y, despues, el servidor, que lo
+No hace falta ejecutarlo a mano: lo hace 'alreaidy instalar' y, despues, el servidor, que lo
 repite solo si no hay recomendacion o si la grafica ha cambiado (otro PC).
 Reconoce graficas NVIDIA, AMD e Intel (estas dos, sin probar). La IA necesita una dedicada de
 6 GB o mas (recomendado 8 GB); con menos, integrada o ninguna, Alreaidy funciona sin IA.

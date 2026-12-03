@@ -8,18 +8,17 @@ Tu agente ya no tiene que leerse un archivo de 5.000 líneas entero: le pide a A
 
 ## Instalar
 
-1. Abre PowerShell y pega esta línea:
+1. Abre PowerShell y escribe estas dos órdenes:
 
    ```powershell
-   irm https://raw.githubusercontent.com/polgamor/alreaidy/main/instalar.ps1 | iex
+   py -m pip install alreaidy
+   py -m alreaidy instalar
    ```
 
 2. Cuando acabe, abre una conversación nueva en Claude Code o en Codex. Ya está: tu agente usará Alreaidy cuando le haga falta.
 
-El instalador te explica lo que va a hacer y te pregunta antes de empezar. Después:
+La primera orden descarga Alreaidy desde [PyPI](https://pypi.org/project/alreaidy/), el catálogo oficial de paquetes de Python. La segunda lo deja listo en tu PC. Te explica lo que va a hacer, te pregunta antes de empezar y después:
 
-- descarga Alreaidy en tu carpeta de usuario (`%LOCALAPPDATA%\Alreaidy`), sin permisos de administrador;
-- si no tienes Python, te pregunta y lo instala;
 - mira tu tarjeta gráfica y te dice si es compatible con la IA (ver [Qué necesitas](#qué-necesitas)); si no lo es, instala Alreaidy sin IA;
 - si es compatible y no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
 - descarga el modelo de IA;
@@ -27,15 +26,24 @@ El instalador te explica lo que va a hacer y te pregunta antes de empezar. Despu
 - te deja el comando [`alreaidy`](#el-comando-alreaidy), para ver el estado, cambiar el modelo o desinstalarlo;
 - y comprueba que funciona.
 
-Si prefieres ver antes lo que hace, abre [`instalar.ps1`](instalar.ps1): es corto.
+La puedes repetir cuando quieras, por ejemplo si instalas Codex más adelante: lo que ya está hecho se lo salta.
 
-**Para actualizarlo**, vuelve a pegar la misma línea. Tus ajustes se quedan como estaban.
+**Si PowerShell no conoce `py`**, te falta Python. Instálalo con `winget install Python.Python.3.13` (o desde [python.org](https://www.python.org/downloads/)), abre otra ventana de PowerShell y vuelve a probar.
 
-**Si ya lo has descargado** (con `git clone`, por ejemplo), haz doble clic en `instalar.bat` o ejecuta `python instalar.py` en su carpeta.
+**Para actualizarlo**, escribe `py -m pip install -U alreaidy`. Tus ajustes se quedan como estaban.
+
+**Si prefieres el código**, con `git clone`, desde su carpeta:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -e .
+.venv\Scripts\python.exe -m alreaidy instalar
+```
 
 ## Qué necesitas
 
 - Windows 10 u 11.
+- Python 3.10 o posterior.
 - Claude Code o Codex.
 - **Para la IA, una tarjeta gráfica dedicada de 6 GB o más** (recomendado 8 GB):
 
@@ -67,7 +75,7 @@ La IA lee unos 13 KB cada pocos segundos, así que con archivos enormes calcula 
 
 - **Tus archivos, no.** Alreaidy los lee en tu PC y la IA funciona en tu gráfica.
 - **Lo que Alreaidy le devuelve a tu agente** (el índice, las líneas encontradas o la respuesta) pasa a la conversación, como cualquier cosa que lee tu agente. Y tu agente sí funciona en la nube.
-- **Internet solo hace falta para instalar:** Python, el paquete `mcp`, Ollama y el modelo de IA.
+- **Internet solo hace falta para instalar y actualizar:** Alreaidy, el paquete `mcp`, Ollama y el modelo de IA.
 
 ## Mensajes que puedes ver
 
@@ -78,13 +86,14 @@ La IA lee unos 13 KB cada pocos segundos, así que con archivos enormes calcula 
 
 ## El comando `alreaidy`
 
-El instalador deja el comando `alreaidy` en tu PC. Escríbelo en una ventana nueva de cmd o PowerShell (en la terminal de VS Code, reinicia antes VS Code):
+La instalación deja el comando `alreaidy` en tu PC. Escríbelo en una ventana nueva de cmd o PowerShell (en la terminal de VS Code, reinicia antes VS Code):
 
 | Escribe | Para |
 | --- | --- |
 | `alreaidy` | Ver el estado: tu gráfica, el modelo de IA, si Ollama está abierto y en qué agentes está activo |
 | `alreaidy modelo` | Ver los modelos que puedes elegir, con lo que ocupan y lo medido de cada uno |
 | `alreaidy modelo <nombre>` | Cambiar el modelo (mira [Cambiar el modelo](#cambiar-el-modelo-opcional)) |
+| `alreaidy instalar` | Repetir la instalación: hace solo lo que falte |
 | `alreaidy desactivar` | Quitarlo de Claude Code y de Codex sin borrar nada |
 | `alreaidy activar` | Volver a ponerlo |
 | `alreaidy desinstalar` | Quitarlo de tu PC (mira [Desinstalar](#desinstalar)) |
@@ -99,7 +108,7 @@ Con `alreaidy modelo <nombre>`, donde `<nombre>` puede ser:
 - `ninguno`: sin IA, aunque tu gráfica dé para ella.
 - El nombre de un modelo de Ollama, por ejemplo `qwen2.5-coder:7b` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 10 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
 
-Si el modelo no está descargado, te pregunta si lo descarga. El ajuste se guarda en `%LOCALAPPDATA%\Alreaidy\alreaidy.yaml`; también lo puedes cambiar ahí a mano.
+Si el modelo no está descargado, te pregunta si lo descarga. El ajuste se guarda en `%LOCALAPPDATA%\Alreaidy\alreaidy.yaml` (si usas el código con `git clone`, en su carpeta); también lo puedes cambiar ahí a mano.
 
 ## Desinstalar
 
@@ -108,19 +117,19 @@ Escribe `alreaidy desinstalar`. Te explica lo que va a hacer y pregunta antes de
 - lo quita de Claude Code, de Codex y del comando `alreaidy`;
 - te pregunta si borra el modelo de IA, que libera 4,7 GB (si otra copia de Alreaidy lo usa, no lo borra);
 - te pregunta si desinstala Ollama (por defecto no, por si lo usan otros programas);
-- y borra la carpeta de Alreaidy. Si tienes abierta una conversación de tu agente que lo está usando, te pide que la cierres antes.
+- y borra sus ajustes y quita el paquete con pip (si usas el código con `git clone`, tu carpeta no la toca).
 
-Si el comando no funciona, a mano:
+Si el comando no funciona, prueba con `py -m alreaidy desinstalar`. Y si tampoco, a mano:
 
 1. En Claude Code: `claude mcp remove alreaidy --scope user`
 2. En Codex: borra el bloque que empieza por `# >>> Alreaidy (alreaidy)` en `%USERPROFILE%\.codex\config.toml`.
-3. Borra la carpeta `%LOCALAPPDATA%\Alreaidy`, y quita `%LOCALAPPDATA%\Alreaidy\bin` de tu PATH (en Windows: «Editar las variables de entorno de esta cuenta»).
+3. Escribe `py -m pip uninstall alreaidy`, borra la carpeta `%LOCALAPPDATA%\Alreaidy` y quita `%LOCALAPPDATA%\Alreaidy\bin` de tu PATH (en Windows: «Editar las variables de entorno de esta cuenta»).
 4. Si quieres liberar el espacio del modelo de IA (4,7 GB): `ollama rm qwen2.5-coder:7b`.
 5. Si ya no quieres Ollama, desinstálalo desde Configuración > Aplicaciones, como cualquier programa.
 
 ## Pruebas
 
-Desde la carpeta de Alreaidy:
+Con el código (`git clone`), desde su carpeta:
 
 1. `.venv\Scripts\python.exe -B pruebas\pruebas_logica.py`: la lógica, sin la IA de verdad.
 2. `python -B pruebas\prueba_protocolo.py`: Alreaidy hablando con un agente como lo haría Claude Code.

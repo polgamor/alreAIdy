@@ -10,12 +10,12 @@ Reparto del trabajo:
 Al servidor solo le llega la ruta: el archivo no pasa por el contexto del
 orquestador, solo lo que devuelve cada herramienta.
 
-Instalacion: instalar.bat (o python instalar.py). Deja hecho el entorno de Python,
-el analisis de la grafica, Ollama con su modelo y el registro en Claude Code y en Codex.
+Instalacion: py -m pip install alreaidy; py -m alreaidy instalar. La segunda orden analiza la
+grafica, pone Ollama con su modelo y registra el servidor en Claude Code y en Codex.
 Despues no hay que tocar nada: si Ollama esta cerrado se abre, si falta el modelo
 se descarga, y si cambias de grafica (otro PC) se vuelve a analizar.
 
-Arranque: python -m alreaidy.servidor (o servidor_mcp.py, en la carpeta de Alreaidy).
+Arranque: servidor_mcp.py, en la carpeta del paquete (es lo que se registra en los agentes).
 
 Modelo y ajustes: seccion 'alreaidy' de alreaidy.yaml (se crea solo; con Agentic OS, de
 proyecto.yaml). Donde esta, en alreaidy.grafica.ruta_config. Se leen en cada llamada. 'auto' usa lo que
@@ -40,36 +40,29 @@ import uuid
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
+from . import instalar
+
 try:
     from mcp.server.mcpserver import MCPServer  # SDK de MCP 2.x
 except ImportError:
     try:  # SDK 1.x: la misma clase se llamaba FastMCP
         from mcp.server.fastmcp import FastMCP as MCPServer
-    except ImportError:  # sin el paquete, o con una version que no sirve: lo arregla el instalador
+    except ImportError:  # sin el paquete, o con una version que no sirve
         import importlib.metadata
         try:
             problema = (f"el paquete mcp {importlib.metadata.version('mcp')} de este Python no sirve "
                         "(hace falta una 1.x desde la 1.2, o una 2.x)")
         except importlib.metadata.PackageNotFoundError:
             problema = "a este Python le falta el paquete mcp"
-        sys.exit(f"Alreaidy: {problema}. Ejecuta instalar.bat (o python instalar.py) en la carpeta "
-                 "de Alreaidy: lo deja bien.")
-
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
+        sys.exit(f"Alreaidy: {problema}. Se arregla con:  {instalar.PYTHON_A_MANO} -m pip install -U alreaidy")
 
 
-def _comando(carpeta: str = RAIZ) -> str:
-    """Como ejecutar el comando alreaidy de esta copia, con su ruta entera: la terminal del agente
-    hereda el PATH de cuando se abrio, y si Alreaidy se instalo despues, no lo encontraria por su nombre.
-    El instalador lo deja en bin\\<nombre>.cmd; sin el (una copia de desarrollo), con su Python."""
-    carpeta_bin = os.path.join(carpeta, "bin")
-    try:
-        comandos = sorted(f for f in os.listdir(carpeta_bin) if f.lower().endswith(".cmd"))
-    except OSError:
-        comandos = []
-    if comandos:
-        return f'"{os.path.join(carpeta_bin, comandos[0])}"'
-    return f'"{os.path.join(carpeta, ".venv", "Scripts", "python.exe")}" "{os.path.join(carpeta, "alreaidy")}"'
+def _comando() -> str:
+    """Como ejecutar el comando alreaidy de esta copia, con su ruta entera: la terminal del agente hereda el
+    PATH de cuando se abrio, y si Alreaidy se instalo despues, no lo encontraria por su nombre. Si no esta el
+    .cmd que deja la instalacion, con este Python."""
+    propio = instalar.comando_de_esta_copia()
+    return f'"{propio}"' if propio else f'"{instalar.PYTHON}" "{instalar.COMANDO}"'
 
 
 def _instrucciones() -> str:

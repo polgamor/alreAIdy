@@ -1,13 +1,14 @@
-"""Instala Alreaidy de una vez: doble clic en instalar.bat, o, en la carpeta de Alreaidy,
+"""Termina de instalar Alreaidy en este PC, despues de que pip haya puesto el paquete:
 
-    python instalar.py
+    py -m pip install alreaidy
+    py -m alreaidy instalar
 
-Por orden: el entorno de Python con el paquete mcp, el analisis de la grafica, Ollama
-con su modelo, el registro en Claude Code y en Codex (en los que tengas, para todos tus
-proyectos), el comando alreaidy y una prueba final.
-Se puede repetir sin miedo, por ejemplo al cambiar de PC: lo que ya esta hecho se salta.
-Solo usa la biblioteca estandar de Python (se ejecuta antes de que exista el entorno con mcp).
+Por orden: el analisis de la grafica, Ollama con su modelo, el registro en Claude Code y en Codex (en los que
+tengas, para todos tus proyectos), el comando alreaidy y una prueba final.
+Se puede repetir sin miedo, por ejemplo al cambiar de grafica: lo que ya esta hecho se salta.
+Aqui tambien esta lo contrario, para 'alreaidy desinstalar'. Solo usa la biblioteca estandar de Python.
 """
+import importlib.util
 import json
 import os
 import re
@@ -18,59 +19,49 @@ import tempfile
 import threading
 import urllib.request
 
-AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
-SERVIDOR = os.path.join(AQUI, "servidor_mcp.py")  # lo que se registra en los agentes: arranca alreaidy.servidor
-VENV = os.path.join(AQUI, ".venv")
-PY_VENV = os.path.join(VENV, "Scripts", "python.exe") if os.name == "nt" else os.path.join(VENV, "bin", "python")
+from . import __version__
+from . import grafica as analizar_grafica
+from . import ollama_local
+
+PAQUETE = os.path.dirname(os.path.abspath(__file__))  # la carpeta alreaidy
+AQUI = os.path.dirname(PAQUETE)                       # la que la contiene: site-packages (con pip) o la de un clon
+# Lo que se registra en los agentes: este Python y este archivo. No 'python -m alreaidy.servidor': con -m, Python
+# busca antes los modulos en la carpeta desde la que se lanza, que aqui es el proyecto del usuario, y un archivo
+# suyo que se llamara json.py o mcp.py se ejecutaria en lugar del de verdad.
+PYTHON = sys.executable
+SERVIDOR = os.path.join(PAQUETE, "servidor_mcp.py")
+COMANDO = os.path.join(PAQUETE, "__main__.py")
+# Este Python, para ensenarlo en una orden: entre comillas solo si lleva espacios, porque PowerShell no ejecuta una
+# ruta entre comillas (le falta un & delante).
+PYTHON_A_MANO = f'"{PYTHON}"' if " " in PYTHON else PYTHON
 
 
 def _nombre() -> str:
     """El nombre con el que se registra: 'alreaidy', u otro con ALREAIDY_NOMBRE, para probar una
-    instalacion nueva sin tocar la que ya hay. Solo letras, numeros, '-' y '_'."""
-    nombre = os.environ.get("ALREAIDY_NOMBRE", "").strip()
+    instalacion nueva sin tocar la que ya hay (su comando lo lleva puesto: -X alreaidy=<nombre>).
+    Solo letras, numeros, '-' y '_'."""
+    nombre = str(sys._xoptions.get("alreaidy") or os.environ.get("ALREAIDY_NOMBRE", "")).strip()
     return nombre if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", nombre) else "alreaidy"
 
 
 NOMBRE = _nombre()
-# Las versiones del paquete mcp con las que funciona el servidor: la 1.x desde la 1.2 (FastMCP) y la 2.x
-# (MCPServer). Una version mayor nueva puede cambiar por dentro: probarla antes de subir el tope.
-MCP_COMPATIBLE = "mcp>=1.2,<3"
+# Para terminar lo que falte. En un clon, con su Python: el de py no es el suyo.
+OTRA_VEZ = f"{PYTHON_A_MANO if analizar_grafica.carpeta_propia(AQUI) else 'py'} -m alreaidy instalar"
 # Codex corta una herramienta a los 300 s si no se le dice otra cosa, y preguntar_a_archivo con un
 # archivo grande tarda minutos: se le da media hora.
 CODEX_ESPERA_SEG = 1800
 OLLAMA_INSTALADOR = "https://ollama.com/download/OllamaSetup.exe"  # el oficial: se instala sin administrador
 INICIO_CODEX = f"# >>> Alreaidy ({NOMBRE}): lo escribe su instalador y lo rehace cada vez que se instala"
 FIN_CODEX = f"# <<< Alreaidy ({NOMBRE})"
-PASOS = 7
-
-from . import grafica as analizar_grafica  # noqa: E402
-from . import ollama_local  # noqa: E402
+PASOS = 6
 
 
 def paso(n: int, texto: str) -> None:
     print(f"\n[{n}/{PASOS}] {texto}")
 
 
-def entorno() -> None:
-    paso(1, "Entorno de Python con el paquete mcp")
-    if sys.version_info < (3, 10):
-        sys.exit(f"  Hace falta Python 3.10 o superior (este es el {sys.version.split()[0]}): "
-                 "https://www.python.org/downloads/")
-    if not os.path.isfile(PY_VENV):
-        print("  Creando el entorno .venv ...")
-        subprocess.run([sys.executable, "-m", "venv", VENV], check=True)
-    hay_mcp = subprocess.run([PY_VENV, "-c", "import mcp"], capture_output=True).returncode == 0
-    print("  Comprobando la version del paquete mcp ..." if hay_mcp
-          else "  Instalando el paquete mcp (cosa de un minuto) ...")
-    # Siempre con el tope: si ya hay una version que sirve no se toca; si hay una que no, se cambia
-    subprocess.run([PY_VENV, "-m", "pip", "install", "--disable-pip-version-check", "-q", MCP_COMPATIBLE], check=True)
-    version = subprocess.run([PY_VENV, "-c", "import importlib.metadata as m; print(m.version('mcp'))"],
-                             capture_output=True, text=True).stdout.strip()
-    print(f"  Listo: mcp {version} en {VENV}")
-
-
 def grafica() -> dict:
-    paso(2, "Grafica y modelo recomendado")
+    paso(1, "Grafica y modelo recomendado")
     _, recomendado = analizar_grafica.analizar(guardar=True, mostrar=True, ruta=analizar_grafica.ruta_config())
     return recomendado
 
@@ -103,9 +94,9 @@ def _descargar_archivo(url: str, destino: str) -> None:
 def instalar_ollama(modelo: str) -> bool:
     """Si la persona quiere, descarga el instalador oficial de Ollama y lo instala en su usuario, sin
     ventanas ni permisos de administrador (es lo que hace el propio Ollama al actualizarse). Sin
-    nadie delante no se instala nada, salvo con ALREAIDY_SI=1 (el -Si del comando)."""
+    nadie delante no se instala nada, salvo con 'alreaidy instalar si'."""
     if os.name != "nt":
-        print(f"  Ollama no esta instalado: instalalo desde {ollama_local.DESCARGA} y vuelve a ejecutar el instalador.")
+        print(f"  Ollama no esta instalado: instalalo desde {ollama_local.DESCARGA} y escribe: {OTRA_VEZ}")
         return False
     tamano = _tamano(OLLAMA_INSTALADOR)
     pesos = next((gb for nombre, gb, _ in analizar_grafica.MODELOS if ollama_local.nombre_completo(nombre) == modelo), None)
@@ -114,7 +105,7 @@ def instalar_ollama(modelo: str) -> bool:
           + "." + (f" Despues se descarga su modelo, {modelo}, de {analizar_grafica._gb(pesos)} GB." if pesos else ""))
     if not preguntar("Instalo Ollama ahora?", True, sin_consola=False):
         print("  No lo instalo. Alreaidy funciona igual con mapa_archivo y buscar_en_archivo (sin IA); para la IA,")
-        print("  vuelve a ejecutar el instalador cuando quieras.")
+        print(f"  escribe cuando quieras: {OTRA_VEZ}")
         return False
     destino = os.path.join(tempfile.gettempdir(), "OllamaSetup-alreaidy.exe")
     try:
@@ -125,7 +116,7 @@ def instalar_ollama(modelo: str) -> bool:
         print("  Instalando Ollama (un par de minutos) ...")
         codigo = subprocess.run([destino, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], timeout=1800).returncode
     except Exception as e:
-        print(f"  No se ha podido instalar Ollama ({e}). Instalalo desde {ollama_local.DESCARGA} y vuelve a ejecutar el instalador.")
+        print(f"  No se ha podido instalar Ollama ({e}). Instalalo desde {ollama_local.DESCARGA} y escribe: {OTRA_VEZ}")
         return False
     finally:
         try:
@@ -134,14 +125,14 @@ def instalar_ollama(modelo: str) -> bool:
             pass
     if codigo != 0 or ollama_local.ejecutable() is None:
         print(f"  El instalador de Ollama no ha acabado bien (codigo {codigo}). Instalalo desde {ollama_local.DESCARGA} "
-              "y vuelve a ejecutar el instalador.")
+              f"y escribe: {OTRA_VEZ}")
         return False
     print("  Ollama instalado.")
     return True
 
 
 def ollama(recomendado: dict) -> None:
-    paso(3, "Ollama y su modelo")
+    paso(2, "Ollama y su modelo")
     base = analizar_grafica.OLLAMA
     eleccion = analizar_grafica.leer_seccion(analizar_grafica.ruta_config()).get("modelo")
     elegido = str(eleccion if eleccion not in (None, "", "auto") else recomendado["modelo"])
@@ -154,7 +145,7 @@ def ollama(recomendado: dict) -> None:
     if ollama_local.ejecutable() is None and not ollama_local.abierto(base) and not instalar_ollama(modelo):
         return
     if not ollama_local.abrir(base):
-        print("  Ollama no ha arrancado en 30 s: abrelo desde el menu Inicio y vuelve a ejecutar el instalador.")
+        print(f"  Ollama no ha arrancado en 30 s: abrelo desde el menu Inicio y escribe: {OTRA_VEZ}")
         return
     if modelo in ollama_local.modelos(base):
         print(f"  Ollama abierto y {modelo} ya descargado.")
@@ -245,22 +236,22 @@ def claude_code(titulo: bool = True):
     """True si queda registrado, False si no se ha podido y None si no tienes Claude Code. Sin titulo, para el
     comando alreaidy (activar)."""
     if titulo:
-        paso(4, "Registro en Claude Code, para todos tus proyectos")
-    orden = [PY_VENV, SERVIDOR]
-    a_mano = f'claude mcp add {NOMBRE} --scope user -- "{PY_VENV}" "{SERVIDOR}"'
+        paso(3, "Registro en Claude Code, para todos tus proyectos")
+    orden = [PYTHON, SERVIDOR]
+    a_mano = f'claude mcp add {NOMBRE} --scope user -- "{PYTHON}" "{SERVIDOR}"'
     claude = _claude()
     if not claude:
-        print(f"  No tienes Claude Code (o no encuentro el comando claude). Si lo instalas, vuelve a ejecutar "
-              f"el instalador, o a mano:\n    {a_mano}")
+        print(f"  No tienes Claude Code (o no encuentro el comando claude). Si lo instalas, escribe despues:\n"
+              f"    {OTRA_VEZ}")
         return None
     ejecutar = lambda *args: _mcp_claude(claude, *args)
     actual = ejecutar("get", NOMBRE)
     if actual.returncode == 0 and _registrado_igual(actual.stdout, orden):
-        print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta.")
+        print(f"  Ya estaba registrado como '{NOMBRE}'.")
     else:
         if actual.returncode == 0:  # registrado desde otra carpeta o con otro Python
             otra = _otra_instalacion(_campo(actual.stdout, "Args"))
-            if otra and not preguntar(f"Ya tienes '{NOMBRE}' en Claude Code, desde {otra}. Lo cambio a {AQUI}?", False):
+            if otra and not preguntar(f"Ya tienes '{NOMBRE}' en Claude Code, desde {otra}. Lo cambio a {PAQUETE}?", False):
                 print(f"  Lo dejo como estaba: Claude Code sigue usando el de {otra}.")
                 return True
             ejecutar("remove", NOMBRE, "--scope", "user")
@@ -309,7 +300,7 @@ def bloque_codex(activo: bool = True) -> list:
     return [
         INICIO_CODEX,
         f"[mcp_servers.{NOMBRE}]",
-        f"command = {_texto_toml(PY_VENV)}",
+        f"command = {_texto_toml(PYTHON)}",
         f"args = [{_texto_toml(SERVIDOR)}]",
         "startup_timeout_sec = 60",
         f"tool_timeout_sec = {CODEX_ESPERA_SEG}   # preguntar_a_archivo tarda minutos con archivos grandes",
@@ -381,11 +372,11 @@ def codex(activo: bool = True, titulo: bool = True):
     Desactivado = el mismo bloque con enabled = false: Codex lo salta sin perder nada. Sin titulo, para el
     comando alreaidy."""
     if titulo:
-        paso(5, "Registro en Codex, para todos tus proyectos")
+        paso(4, "Registro en Codex, para todos tus proyectos")
     carpeta = _carpeta_codex()
     if not (shutil.which("codex") or os.path.isdir(carpeta)):
         print("  No tienes Codex (o no lo encuentro)."
-              + (" Si lo instalas, vuelve a ejecutar el instalador." if activo else ""))
+              + (f" Si lo instalas, escribe despues: {OTRA_VEZ}" if activo else ""))
         return None
     ruta = os.path.join(carpeta, "config.toml")
     try:
@@ -396,8 +387,8 @@ def codex(activo: bool = True, titulo: bool = True):
     a_mano = "\n".join("    " + l for l in bloque_codex()[1:-1])
     error = _error_toml(antes) if antes.strip() else None
     if error:
-        print(f"  Tu {ruta} ya tiene un error ({error}), asi que no lo toco. Arreglalo y vuelve a "
-              f"ejecutar el instalador, o anade esto al final a mano:\n{a_mano}")
+        print(f"  Tu {ruta} ya tiene un error ({error}), asi que no lo toco. Arreglalo y escribe "
+              f"{OTRA_VEZ}, o anade esto al final a mano:\n{a_mano}")
         return False
     if not activo and not (_servidor_en_codex(antes) or
                            re.search(rf"^\s*\[\s*mcp_servers\s*\.\s*[\"']?{NOMBRE}[\"']?\s*\]", antes, re.M)):
@@ -405,10 +396,10 @@ def codex(activo: bool = True, titulo: bool = True):
         return True
     nuevo = config_codex(antes, activo)
     if nuevo == antes:
-        print(f"  Ya estaba registrado como '{NOMBRE}' con esta carpeta." if activo else "  Ya estaba desactivado.")
+        print(f"  Ya estaba registrado como '{NOMBRE}'." if activo else "  Ya estaba desactivado.")
         return True
     otra = _otra_instalacion(_servidor_en_codex(antes))
-    if activo and otra and not preguntar(f"Ya tienes '{NOMBRE}' en Codex, desde {otra}. Lo cambio a {AQUI}?", False):
+    if activo and otra and not preguntar(f"Ya tienes '{NOMBRE}' en Codex, desde {otra}. Lo cambio a {PAQUETE}?", False):
         print(f"  Lo dejo como estaba: Codex sigue usando el de {otra}.")
         return True
     error = _error_toml(nuevo)
@@ -433,19 +424,45 @@ def codex(activo: bool = True, titulo: bool = True):
 
 # ---------------------------------------------------------------- el comando alreaidy
 
-def escribir_comando(carpeta: str = AQUI) -> str:
-    """Crea bin\\<nombre>.cmd en la carpeta de Alreaidy: lanza el paquete alreaidy (su __main__) con su
-    Python. Devuelve la carpeta bin, que es la que va al PATH (solo ella: el resto de archivos no son comandos)."""
-    carpeta_bin = os.path.join(carpeta, "bin")
-    os.makedirs(carpeta_bin, exist_ok=True)
-    with open(os.path.join(carpeta_bin, f"{NOMBRE}.cmd"), "w", encoding="ascii", newline="\r\n") as f:
-        f.write("@echo off\n"
-                f"rem Alreaidy: lo escribe su instalador. Escribe '{NOMBRE} ayuda' para ver lo que hace.\n"
-                "setlocal\n"
-                f"set ALREAIDY_NOMBRE={NOMBRE}\n"
-                "rem '& exit /b' en la misma linea: tras desinstalar, este archivo ya no existe y cmd no lo relee.\n"
-                '"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\alreaidy" %* & exit /b\n')
-    return carpeta_bin
+def carpeta_bin() -> str:
+    """La carpeta del comando, la unica que va al PATH: en la de Alreaidy de este PC (%LOCALAPPDATA%\\Alreaidy)
+    o, en un clon, en la suya. No la Scripts de Python: traeria al PATH todos los comandos de ese Python."""
+    return os.path.join(AQUI if analizar_grafica.carpeta_propia(AQUI) else analizar_grafica.carpeta_datos(), "bin")
+
+
+def _para_cmd(ruta: str) -> str:
+    """Una ruta para un .cmd: con %LOCALAPPDATA% y similares en vez de la carpeta del usuario, para que su
+    nombre pueda llevar acentos (un .cmd no es Unicode), y con los demas % dobles."""
+    for variable in ("LOCALAPPDATA", "APPDATA", "USERPROFILE", "ProgramFiles"):
+        base = os.environ.get(variable, "").rstrip("\\")
+        if base and os.path.normcase(ruta).startswith(os.path.normcase(base) + "\\"):
+            return f"%{variable}%" + ruta[len(base):].replace("%", "%%")
+    return ruta.replace("%", "%%")
+
+
+def escribir_comando() -> str:
+    """Crea <nombre>.cmd en carpeta_bin(): lanza este paquete con este Python. Devuelve la carpeta."""
+    carpeta = carpeta_bin()
+    contenido = ("@echo off\n"
+                 f"rem Alreaidy: lo escribe su instalacion. Escribe '{NOMBRE} ayuda' para ver lo que hace.\n"
+                 "rem (goto) cierra este archivo antes de seguir: asi 'desinstalar' lo puede borrar, y quien lo\n"
+                 "rem llame recibe el codigo de salida de Python.\n"
+                 f'(goto) 2>nul & "{_para_cmd(PYTHON)}" -B -X alreaidy={NOMBRE} "{_para_cmd(COMANDO)}" %*\n')
+    datos = contenido.replace("\n", "\r\n").encode("oem" if os.name == "nt" else "utf-8")  # como los lee cmd
+    os.makedirs(carpeta, exist_ok=True)
+    with open(os.path.join(carpeta, f"{NOMBRE}.cmd"), "wb") as f:
+        f.write(datos)
+    return carpeta
+
+
+def comando_de_esta_copia() -> str:
+    """La ruta del .cmd si es el que lanza este paquete; '' si no lo hay o es el de otra copia de Alreaidy."""
+    archivo = os.path.join(carpeta_bin(), f"{NOMBRE}.cmd")
+    try:
+        with open(archivo, encoding="oem" if os.name == "nt" else "utf-8", errors="replace") as f:
+            return archivo if _para_cmd(COMANDO).lower() in f.read().lower() else ""
+    except OSError:
+        return ""
 
 
 def _misma_carpeta(entrada: str, carpeta: str) -> bool:
@@ -468,15 +485,25 @@ def path_sin(path: str, carpeta: str) -> str:
     return ";".join(p for p in (path.split(";") if path else []) if not _misma_carpeta(p, carpeta))
 
 
-def _otro_comando(path: str, carpeta_bin: str):
+def _otro_comando(path: str, carpeta: str):
     """La carpeta bin de otra instalacion de Alreaidy que ya pone este mismo comando en el PATH, o None."""
     for entrada in path.split(";") if path else []:
         entrada = os.path.expandvars(entrada.strip().strip('"'))
-        if (entrada and not _misma_carpeta(entrada, carpeta_bin)
-                and os.path.isfile(os.path.join(entrada, f"{NOMBRE}.cmd"))
-                and os.path.isfile(os.path.join(entrada, os.pardir, "alreaidy", "__init__.py"))):
-            return os.path.abspath(entrada)
+        if not entrada or _misma_carpeta(entrada, carpeta):
+            continue
+        try:
+            with open(os.path.join(entrada, f"{NOMBRE}.cmd"), encoding="utf-8", errors="replace") as f:
+                if "rem Alreaidy:" in f.read():
+                    return os.path.abspath(entrada)
+        except OSError:
+            pass
     return None
+
+
+def _python_de_la_tienda() -> bool:
+    """El Python de la Microsoft Store: Windows le guarda aparte lo que escribe en el registro y en AppData,
+    asi que no puede poner un comando en el PATH (el resto funciona)."""
+    return "\\windowsapps\\" in os.path.normcase(sys.base_prefix + "\\")
 
 
 def _leer_path_usuario():
@@ -505,23 +532,30 @@ def _guardar_path_usuario(valor: str, tipo: int) -> None:
 
 def comando() -> bool:
     """El comando alreaidy en el PATH de tu usuario. True si queda puesto (o ya lo estaba)."""
-    paso(6, f"El comando {NOMBRE}: el estado, cambiar ajustes o desinstalarlo")
-    carpeta_bin = escribir_comando()
-    if os.name != "nt":
-        print(f"  Lo tienes en {carpeta_bin}: anade esa carpeta a tu PATH para usarlo.")
+    paso(5, f"El comando {NOMBRE}: el estado, cambiar ajustes o desinstalarlo")
+    if _python_de_la_tienda():
+        print("  Tu Python es el de la Microsoft Store, que no deja poner comandos en el PATH. Usalo asi:\n"
+              "    py -m alreaidy        (o: python -m alreaidy)")
         return True
-    a_mano = os.path.join(carpeta_bin, f"{NOMBRE}.cmd")
+    try:
+        carpeta = escribir_comando()
+    except (OSError, UnicodeEncodeError) as e:
+        print(f"  No he podido crear el comando ({e}). Usalo asi:\n    py -m alreaidy")
+        return False
+    if os.name != "nt":
+        print(f"  Lo tienes en {carpeta}: anade esa carpeta a tu PATH para usarlo.")
+        return True
+    a_mano = os.path.join(carpeta, f"{NOMBRE}.cmd")
     try:
         path, tipo = _leer_path_usuario()
     except OSError as e:
         print(f"  No he podido leer tu PATH ({e}). Puedes usarlo igual escribiendo la ruta entera:\n    {a_mano}")
         return False
-    otra = _otro_comando(path, carpeta_bin)
-    if otra and not preguntar(f"El comando {NOMBRE} es ahora el de {os.path.dirname(otra)}. Lo cambio al de {AQUI}?",
-                              False):
-        print(f"  Lo dejo como estaba: {NOMBRE} sigue siendo el de {os.path.dirname(otra)}.")
+    otra = _otro_comando(path, carpeta)
+    if otra and not preguntar(f"El comando {NOMBRE} es ahora el de {otra}. Lo cambio al de {carpeta}?", False):
+        print(f"  Lo dejo como estaba: {NOMBRE} sigue siendo el de {otra}.")
         return True
-    nuevo = path_con(path, carpeta_bin, quitar=otra)
+    nuevo = path_con(path, carpeta, quitar=otra)
     if nuevo == path:
         print(f"  Ya estaba: escribe {NOMBRE} en una ventana de cmd o PowerShell.")
         return True
@@ -538,21 +572,75 @@ def comando() -> bool:
 # ---------------------------------------------------------------- desinstalar (alreaidy desinstalar)
 
 def quitar_comando():
-    """Quita la carpeta bin de esta copia del PATH de tu usuario. True si queda quitada (o no estaba)."""
-    if os.name != "nt":
-        return None
-    carpeta_bin = os.path.join(AQUI, "bin")
+    """Borra el comando de esta copia y, si en su carpeta no queda el de otra, la quita del PATH de tu
+    usuario. True si queda quitado (o no estaba)."""
+    carpeta = carpeta_bin()
+    archivo = os.path.join(carpeta, f"{NOMBRE}.cmd")
+    if os.path.isfile(archivo) and not comando_de_esta_copia():
+        print(f"  El que hay es el de otra copia de Alreaidy ({archivo}): no lo toco.")
+        return True
+    estaba = os.path.isfile(archivo)
     try:
-        path, tipo = _leer_path_usuario()
-        nuevo = path_sin(path, carpeta_bin)
-        if nuevo == path:
-            print("  No estaba en tu PATH.")
-            return True
-        _guardar_path_usuario(nuevo, tipo)
+        if estaba:
+            os.remove(archivo)
+        if not (os.path.isdir(carpeta) and os.listdir(carpeta)):  # no queda el comando de otra copia
+            if os.path.isdir(carpeta):
+                os.rmdir(carpeta)
+            if os.name == "nt":
+                path, tipo = _leer_path_usuario()
+                nuevo = path_sin(path, carpeta)
+                if nuevo != path:
+                    _guardar_path_usuario(nuevo, tipo)
+                    estaba = True
     except OSError as e:
-        print(f"  No he podido quitarlo de tu PATH ({e}): quita {carpeta_bin} a mano (Variables de entorno).")
+        print(f"  No he podido quitarlo ({e}): borra {archivo} y quita {carpeta} de tu PATH (Variables de entorno).")
         return False
-    print(f"  Quitado de tu PATH: '{NOMBRE}' ya no existe en las ventanas que abras.")
+    print(f"  Quitado: '{NOMBRE}' ya no existe en las ventanas que abras." if estaba else "  No estaba.")
+    return True
+
+
+def quitar_ajustes() -> bool:
+    """Borra los ajustes de Alreaidy en este PC (%LOCALAPPDATA%\\Alreaidy), solo sus archivos. Si queda el
+    comando de otra copia, los deja: los comparten. Los de un clon van en su carpeta y no se tocan."""
+    if analizar_grafica.carpeta_propia(AQUI):
+        print(f"  Estan en la carpeta de esta copia ({AQUI}): no los toco.")
+        return True
+    carpeta = analizar_grafica.carpeta_datos()
+    ruta = os.path.join(carpeta, "alreaidy.yaml")  # solo este: un proyecto.yaml es la ficha de alguien
+    if os.path.isdir(carpeta_bin()):
+        print("  Los usa otra copia de Alreaidy: no los toco.")
+        return True
+    habia = False
+    try:
+        for archivo in (ruta, ruta + ".tmp"):
+            if os.path.isfile(archivo):
+                os.remove(archivo)
+                habia = True
+        if os.path.isdir(carpeta) and not os.listdir(carpeta):  # con algo tuyo dentro, se queda
+            os.rmdir(carpeta)
+    except OSError as e:
+        print(f"  No he podido borrarlos ({e}): borra a mano {ruta}")
+        return False
+    print("  Borrados." if habia else "  No habia.")
+    return True
+
+
+def quitar_paquete() -> bool:
+    """Quita el paquete con pip. Un clon (con carpeta propia) no se toca: es la copia de alguien."""
+    if analizar_grafica.carpeta_propia(AQUI):
+        print(f"  Esta copia tiene su propia carpeta ({AQUI}): no la borro. Si ya no la quieres, borrala tu.")
+        return True
+    try:  # desde otra carpeta: con -m, Python buscaria antes los modulos en la que este la terminal
+        r = subprocess.run([PYTHON, "-m", "pip", "uninstall", "-y", "alreaidy"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300, cwd=tempfile.gettempdir())
+        fallo = "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:] or f"codigo {r.returncode}"
+    except (OSError, subprocess.SubprocessError) as e:
+        fallo = str(e)
+    if fallo:
+        print(f"  No he podido quitarlo con pip ({fallo}). Quitalo con lo que lo instalaste; por ejemplo:\n"
+              f"    {PYTHON_A_MANO} -m pip uninstall alreaidy")
+        return False
+    print("  Quitado. Los paquetes que pip instalo con el (mcp y los suyos) se quedan: otros programas pueden usarlos.")
     return True
 
 
@@ -596,7 +684,10 @@ def otras_copias() -> list:
     rutas = []
     claude = _claude()
     if claude:
-        rutas += re.findall(r"([A-Za-z]:[\\/][^\s\"']*servidor_mcp\.py)", _mcp_claude(claude, "list").stdout or "")
+        # "nombre: C:/.../python.exe C:/.../servidor_mcp.py - Connected": desde la ultima letra de unidad, porque
+        # la carpeta del usuario puede llevar espacios
+        rutas += re.findall(r"((?<![A-Za-z])[A-Za-z]:[\\/](?:(?!(?<![A-Za-z])[A-Za-z]:[\\/])[^\"'\n])*servidor_mcp\.py)",
+                            _mcp_claude(claude, "list").stdout or "")
     try:
         import tomllib
         with open(os.path.join(_carpeta_codex(), "config.toml"), encoding="utf-8-sig") as f:
@@ -607,7 +698,7 @@ def otras_copias() -> list:
     carpetas = []
     for ruta in rutas:
         carpeta = os.path.dirname(os.path.abspath(ruta))
-        if (os.path.isfile(ruta) and os.path.normcase(carpeta) != os.path.normcase(AQUI)
+        if (os.path.isfile(ruta) and os.path.normcase(carpeta) != os.path.normcase(PAQUETE)
                 and carpeta not in carpetas):
             carpetas.append(carpeta)
     return carpetas
@@ -636,8 +727,8 @@ def desinstalar_ollama() -> bool:
 
 
 def prueba() -> bool:
-    paso(7, "Prueba: el servidor arranca y responde")
-    p = subprocess.Popen([PY_VENV, SERVIDOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    paso(6, "Prueba: el servidor arranca y responde")
+    p = subprocess.Popen([PYTHON, SERVIDOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     reloj = threading.Timer(90, p.kill)
     reloj.start()
     try:
@@ -670,11 +761,26 @@ def prueba() -> bool:
                 p.kill()
 
 
-def main() -> None:
-    print("Alreaidy: instalacion")
-    entorno()
-    recomendado = grafica()
-    ollama(recomendado)
+def main(sin_preguntar: bool = False) -> int:
+    """'alreaidy instalar'. Con sin_preguntar ('alreaidy instalar si'), responde que si a todo. Devuelve 0 si
+    ha quedado todo hecho."""
+    if sin_preguntar:
+        os.environ["ALREAIDY_SI"] = "1"
+    print(f"Alreaidy {__version__}: instalacion\n"
+          "  1. Mira tu grafica y te dice si es compatible con la IA\n"
+          "  2. Si lo es, instala Ollama si no lo tienes (te pregunta antes) y descarga el modelo de IA\n"
+          "  3. Lo activa en Claude Code y en Codex (en los que tengas)\n"
+          f"  4. Te deja el comando {NOMBRE}, para ver el estado, cambiar el modelo o desinstalarlo\n"
+          "  5. Comprueba que funciona")
+    if importlib.util.find_spec("mcp") is None:
+        que = f'-e "{AQUI}"' if analizar_grafica.carpeta_propia(AQUI) else "alreaidy"
+        print("\nA este Python le falta el paquete mcp. Instala Alreaidy con pip y vuelve a probar:\n"
+              f"  {PYTHON_A_MANO} -m pip install {que}")
+        return 1
+    if not preguntar("Seguimos?", True):
+        print("Cancelado: no se ha tocado nada.")
+        return 1
+    ollama(grafica())
     en_claude, en_codex = claude_code(), codex()
     con_comando = comando()
     funciona = prueba()
@@ -683,22 +789,10 @@ def main() -> None:
         print(f"\nListo. Abre una conversacion nueva en {' o en '.join(agentes)}: ya puede usar Alreaidy "
               "cuando le haga falta.")
         print(f"Para ver el estado, cambiar el modelo o desinstalarlo: {NOMBRE} (en una ventana nueva).")
-        return
+        if not analizar_grafica.carpeta_propia(AQUI):  # un clon se actualiza con git
+            print("Para actualizarlo: py -m pip install -U alreaidy")
+        return 0
     if not agentes and en_claude is None and en_codex is None:
-        print("\nNo he encontrado ni Claude Code ni Codex: instala uno y vuelve a ejecutar el instalador.")
+        print(f"\nNo he encontrado ni Claude Code ni Codex: instala uno y escribe despues: {OTRA_VEZ}")
     print("\nHa quedado algo por hacer: mira los mensajes de arriba.")
-    sys.exit(1)
-
-
-def ejecutar() -> None:
-    """La entrada de la instalacion (instalar.py e instalar.bat, en la carpeta de Alreaidy)."""
-    try:
-        main()
-    except subprocess.CalledProcessError as e:
-        sys.exit(f"\nHa fallado un paso: {e}")
-    except KeyboardInterrupt:
-        sys.exit("\nCancelado.")
-
-
-if __name__ == "__main__":
-    ejecutar()
+    return 1

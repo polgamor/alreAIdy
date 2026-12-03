@@ -835,7 +835,7 @@ def leer_config():
         return f.read()
 
 
-bueno = {"command": instalar.PY_VENV, "args": [instalar.SERVIDOR], "startup_timeout_sec": 60,
+bueno = {"command": instalar.PYTHON, "args": [instalar.SERVIDOR], "startup_timeout_sec": 60,
          "tool_timeout_sec": instalar.CODEX_ESPERA_SEG}
 r = instalar.codex()
 espera("sin config.toml: lo crea con Alreaidy y media hora de espera",
@@ -876,25 +876,34 @@ else:
 shutil.rmtree(casa_codex, ignore_errors=True)
 
 
-def instalar_con(en_claude, en_codex, funciona=True):
-    """El final del instalador segun lo que haya salido de cada paso (los pasos, simulados)."""
+def instalar_con(en_claude, en_codex, funciona=True, seguimos=True, con_mcp=True, orden=("instalar",)):
+    """'alreaidy instalar' segun lo que haya salido de cada paso (los pasos, simulados: si no, registrarian
+    Alreaidy y pondrian el comando en el PATH de verdad)."""
     import contextlib
     import io
-    pasos = ("entorno", "grafica", "ollama", "claude_code", "codex", "comando", "prueba")
-    guardados = {n: getattr(instalar, n) for n in pasos}
-    instalar.entorno, instalar.grafica, instalar.ollama = (lambda: None), (lambda: {}), (lambda r: None)
-    instalar.claude_code, instalar.codex, instalar.prueba = (lambda: en_claude), (lambda: en_codex), (lambda: funciona)
-    instalar.comando = lambda: True  # si no, pondria el comando en el PATH de verdad
-    salida, codigo = io.StringIO(), 0
+    from alreaidy import comando
+    hechos = []
+    pasos = {"grafica": {}, "ollama": None, "claude_code": en_claude, "codex": en_codex, "comando": True, "prueba": funciona}
+    guardados = {n: getattr(instalar, n) for n in (*pasos, "preguntar")}
+    for n, sale in pasos.items():
+        setattr(instalar, n, lambda *a, n=n, sale=sale: hechos.append(n) or sale)
+    instalar.preguntar = lambda texto, defecto, sin_consola=None: seguimos
+    buscar, si_antes = instalar.importlib.util.find_spec, os.environ.pop("ALREAIDY_SI", None)
+    if not con_mcp:
+        instalar.importlib.util.find_spec = lambda nombre: None
+    salida = io.StringIO()
     try:
         with contextlib.redirect_stdout(salida):
-            instalar.main()
-    except SystemExit as e:
-        codigo = e.code
+            codigo = comando.main(list(orden))
+        dice_si = os.environ.get("ALREAIDY_SI") == "1"
     finally:
+        instalar.importlib.util.find_spec = buscar
+        os.environ.pop("ALREAIDY_SI", None)
+        if si_antes is not None:
+            os.environ["ALREAIDY_SI"] = si_antes
         for n, f in guardados.items():
             setattr(instalar, n, f)
-    return codigo, salida.getvalue()
+    return codigo, salida.getvalue(), hechos, dice_si
 
 
 for caso, claude, cdx, codigo, dice in [
@@ -905,7 +914,15 @@ for caso, claude, cdx, codigo, dice in [
     ("uno ha fallado: acaba con error", False, True, 1, "Ha quedado algo por hacer"),
 ]:
     r = instalar_con(claude, cdx)
-    espera(f"instalador, {caso}", r[0] == codigo and dice in r[1], r)
+    espera(f"alreaidy instalar, {caso}", r[0] == codigo and dice in r[1] and len(r[2]) == 6, r)
+r = instalar_con(True, True, seguimos=False)
+espera("alreaidy instalar cuenta lo que va a hacer y, si se le dice que no, no toca nada",
+       r[0] == 1 and not r[2] and "instala Ollama si no lo tienes (te pregunta antes)" in r[1] and "no se ha tocado nada" in r[1], r)
+r = instalar_con(True, True, con_mcp=False)
+espera("sin el paquete mcp: no toca nada y da la orden de pip que lo arregla",
+       r[0] == 1 and not r[2] and f"{instalar.PYTHON_A_MANO} -m pip install" in r[1], r)
+espera("alreaidy instalar si: dice que si a todo; sin el 'si', no",
+       instalar_con(True, None, orden=("instalar", "si"))[3] is True and instalar_con(True, None)[3] is False)
 
 print("\n== Instalar sin pisar otra instalacion (por ejemplo, la de desarrollo)")
 import importlib  # noqa: E402
@@ -925,7 +942,7 @@ stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
 espera("sin nadie delante, preguntar se queda con lo que diga por defecto",
        instalar.preguntar("x", False) is False and instalar.preguntar("x", True) is True)
 os.environ["ALREAIDY_SI"] = "1"
-espera("con ALREAIDY_SI=1 (el -Si del comando), preguntar dice que si", instalar.preguntar("x", False) is True)
+espera("con 'alreaidy instalar si' (ALREAIDY_SI=1), preguntar dice que si", instalar.preguntar("x", False) is True)
 del os.environ["ALREAIDY_SI"]
 otra_copia = tempfile.mkdtemp()  # otra carpeta de Alreaidy, como la de desarrollo
 servidor_otro = os.path.join(otra_copia, "servidor_mcp.py")
@@ -1039,7 +1056,7 @@ stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
 r, texto = con_ollama_que_falta(instalador_falso(0))
 espera("sin nadie delante no instala nada, y avisa de lo que ocupa Ollama y su modelo",
        r is False and not hechos["descargas"] and "1,9 GB" in texto and "4,7 GB" in texto and "No lo instalo" in texto, texto)
-os.environ["ALREAIDY_SI"] = "1"  # el -Si del comando, o alguien que dice que si
+os.environ["ALREAIDY_SI"] = "1"  # alguien que dice que si
 r, texto = con_ollama_que_falta(instalador_falso(0))
 setup = os.path.join(tempfile.gettempdir(), "OllamaSetup-alreaidy.exe")
 espera("si se le dice que si: descarga el instalador oficial, lo instala sin ventanas y borra el instalador",
@@ -1066,33 +1083,62 @@ del os.environ["ALREAIDY_SI"]
 sys.stdin = stdin_antes
 
 print("\n== El comando alreaidy: en el PATH de tu usuario (simulado) y su estado")
-carpeta_prueba = tempfile.mkdtemp()
-carpeta_bin = instalar.escribir_comando(carpeta_prueba)
-with open(os.path.join(carpeta_bin, "alreaidy.cmd"), "rb") as f:
+AL_PATH = (instalar.carpeta_bin, instalar.COMANDO, os.environ.get("LOCALAPPDATA"))
+casa = os.path.join(tempfile.mkdtemp(), "Jos\u00e9 P\u00e9rez")  # una carpeta de usuario con acentos y un espacio
+os.environ["LOCALAPPDATA"] = os.path.join(casa, "AppData", "Local")
+paquete = os.path.join(os.environ["LOCALAPPDATA"], "Python", "al 100%", "alreaidy")
+os.makedirs(paquete)
+instalar.COMANDO = os.path.join(paquete, "__main__.py")
+with open(instalar.COMANDO, "w") as f:
+    f.write("import os, sys\nos.remove(sys.argv.pop())\nprint(sys._xoptions['alreaidy'], sys.argv[1:])\nsys.exit(3)\n")
+espera("instalado con pip, el comando va a %LOCALAPPDATA%\\Alreaidy\\bin; en un clon, a su carpeta bin",
+       instalar.carpeta_bin() == os.path.join(instalar.AQUI, "bin"), instalar.carpeta_bin())
+AQUI_ANTES, instalar.AQUI = instalar.AQUI, con_pip
+carpeta_bin = instalar.carpeta_bin()
+espera("(la de pip)", carpeta_bin == os.path.join(os.environ["LOCALAPPDATA"], "Alreaidy", "bin"), carpeta_bin)
+espera("antes de instalarlo no hay comando de esta copia", instalar.comando_de_esta_copia() == "")
+instalar.escribir_comando()
+propio = os.path.join(carpeta_bin, "alreaidy.cmd")
+with open(propio, "rb") as f:
     cmd = f.read()
-espera("bin\\alreaidy.cmd lanza el paquete alreaidy con el Python de Alreaidy (y saltos de linea de Windows)",
-       b"set ALREAIDY_NOMBRE=alreaidy\r\n" in cmd
-       and b'"%~dp0..\\.venv\\Scripts\\python.exe" -B "%~dp0..\\alreaidy" %* & exit /b\r\n' in cmd, cmd)
+espera("alreaidy.cmd lanza este paquete con este Python, sin el nombre del usuario y con saltos de linea de Windows",
+       b' -B -X alreaidy=alreaidy "%LOCALAPPDATA%\\Python\\al 100%%\\alreaidy\\__main__.py" %*\r\n' in cmd
+       and b"Jos" not in cmd and b"\n" not in cmd.replace(b"\r\n", b""), cmd)
+espera("reconoce el comando como suyo", instalar.comando_de_esta_copia() == propio, instalar.comando_de_esta_copia())
+p = subprocess.run([propio, "modelo", "dos palabras", propio], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+espera("y funciona de verdad en cmd, con acentos, espacios y un % en la ruta: pasa la orden, devuelve su codigo de "
+       "salida y no se queja si se borra a si mismo (desinstalar)",
+       p.stdout.strip() == "alreaidy ['modelo', 'dos palabras']" and p.returncode == 3 and not p.stderr
+       and not os.path.exists(propio), (p.returncode, p.stdout, p.stderr))
+instalar.escribir_comando()
+instalar.COMANDO = os.path.join(tempfile.gettempdir(), "otro", "alreaidy", "__main__.py")
+espera("y el de otra copia, no", instalar.comando_de_esta_copia() == "")
+instalar.AQUI = AQUI_ANTES
+instalar.carpeta_bin, instalar.COMANDO = AL_PATH[:2]
+if AL_PATH[2] is None:
+    del os.environ["LOCALAPPDATA"]
+else:
+    os.environ["LOCALAPPDATA"] = AL_PATH[2]
 espera("PATH: la carpeta bin va al final, una sola vez, y lo demas (con sus %VARIABLES%) queda igual",
        instalar.path_con(r"C:\Windows;%USERPROFILE%\bin", carpeta_bin) == rf"C:\Windows;%USERPROFILE%\bin;{carpeta_bin}"
        and instalar.path_con(rf"C:\Windows;{carpeta_bin.upper()}", carpeta_bin) == rf"C:\Windows;{carpeta_bin.upper()}")
 espera("PATH vacio, o con ';' al final", instalar.path_con("", carpeta_bin) == carpeta_bin
        and instalar.path_con("C:\\A;", carpeta_bin) == f"C:\\A;{carpeta_bin}")
 espera("PATH: quitarla deja lo demas igual", instalar.path_sin(rf"C:\A;{carpeta_bin};C:\B", carpeta_bin) == r"C:\A;C:\B")
-otra_instalacion = tempfile.mkdtemp()
-os.makedirs(os.path.join(otra_instalacion, "bin"))
-os.makedirs(os.path.join(otra_instalacion, "alreaidy"))
-for nombre in (os.path.join("bin", "alreaidy.cmd"), os.path.join("alreaidy", "__init__.py")):
-    open(os.path.join(otra_instalacion, nombre), "w").close()
-otra_bin = os.path.join(otra_instalacion, "bin")
-espera("reconoce el comando de otra instalacion de Alreaidy en el PATH (y no confunde la propia)",
-       instalar._otro_comando(f"C:\\A;{otra_bin}", carpeta_bin) == otra_bin
-       and instalar._otro_comando(f"C:\\A;{carpeta_bin}", carpeta_bin) is None)
+otra_bin, ajena = tempfile.mkdtemp(), tempfile.mkdtemp()
+with open(os.path.join(otra_bin, "alreaidy.cmd"), "w") as f:
+    f.write("@echo off\nrem Alreaidy: lo escribe su instalacion.\n")
+with open(os.path.join(ajena, "alreaidy.cmd"), "w") as f:
+    f.write("@echo off\nrem un comando de otro programa\n")
+espera("reconoce el comando de otra instalacion de Alreaidy en el PATH (y no confunde la propia ni un programa ajeno)",
+       instalar._otro_comando(f"C:\\A;{ajena};{otra_bin}", carpeta_bin) == otra_bin
+       and instalar._otro_comando(f"C:\\A;{ajena};{carpeta_bin}", carpeta_bin) is None)
 registro = {"path": r"C:\Windows", "tipo": 2}
 guardados = (instalar._leer_path_usuario, instalar._guardar_path_usuario, instalar.escribir_comando)
 instalar._leer_path_usuario = lambda: (registro["path"], registro["tipo"])
 instalar._guardar_path_usuario = lambda valor, tipo: registro.update(path=valor, tipo=tipo)
-instalar.escribir_comando = lambda carpeta=None: carpeta_bin
+instalar.escribir_comando = lambda: carpeta_bin
 stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
@@ -1110,6 +1156,14 @@ with contextlib.redirect_stdout(io.StringIO()):
     instalar.comando()
 del os.environ["ALREAIDY_SI"]
 espera("y si se le dice que si, cambia la otra por esta", registro["path"] == rf"C:\Windows;{carpeta_bin}", registro)
+registro["path"], base = r"C:\Windows", sys.base_prefix
+sys.base_prefix = r"C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.2544.0_x64__qbz5n2kfra8p0"
+salida = io.StringIO()
+with contextlib.redirect_stdout(salida):
+    puesto = instalar.comando()
+sys.base_prefix = base
+espera("con el Python de la Microsoft Store (no deja tocar el PATH): no lo intenta y dice como usarlo sin el comando",
+       puesto and registro["path"] == r"C:\Windows" and "py -m alreaidy" in salida.getvalue(), (registro, salida.getvalue()))
 sys.stdin = stdin_antes
 instalar._leer_path_usuario, instalar._guardar_path_usuario, instalar.escribir_comando = guardados
 
@@ -1294,15 +1348,13 @@ g.modelos_instalados, alreaidy.ollama_local, instalar.descargar_modelo = guardad
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
 print("\n== Lo que lee el agente al conectarse: como usar Alreaidy y su comando")
-con_bin = tempfile.mkdtemp()
-os.makedirs(os.path.join(con_bin, "bin"))
-open(os.path.join(con_bin, "bin", "alreaidy.cmd"), "w").close()
-sin_bin = tempfile.mkdtemp()
+propio_antes = instalar.comando_de_esta_copia
+instalar.comando_de_esta_copia = lambda: r"C:\Alreaidy\bin\alreaidy.cmd"
 espera("el comando va con su ruta entera (la terminal del agente puede no tenerlo aun en el PATH)",
-       s._comando(con_bin) == f'"{os.path.join(con_bin, "bin", "alreaidy.cmd")}"', s._comando(con_bin))
-espera("sin bin (una copia de desarrollo), con su Python y el paquete alreaidy",
-       s._comando(sin_bin) == f'"{os.path.join(sin_bin, ".venv", "Scripts", "python.exe")}" '
-                              f'"{os.path.join(sin_bin, "alreaidy")}"', s._comando(sin_bin))
+       s._comando() == r'"C:\Alreaidy\bin\alreaidy.cmd"', s._comando())
+instalar.comando_de_esta_copia = lambda: ""
+espera("si no esta, con su Python y el paquete alreaidy", s._comando() == f'"{sys.executable}" "{instalar.COMANDO}"', s._comando())
+instalar.comando_de_esta_copia = propio_antes
 texto = s._instrucciones()
 espera("las instrucciones dicen por donde empezar, como cambiar los ajustes y que desinstalar solo si se pide",
        "mapa_archivo" in texto and "buscar_en_archivo" in texto and "modelo auto|ninguno" in texto
@@ -1311,7 +1363,8 @@ espera("y son cortas: van en todas las conversaciones (menos de 600 caracteres, 
        len(texto))
 
 print("\n== alreaidy desinstalar (todo lo que borra, simulado)")
-otra_copia = tempfile.mkdtemp()  # otra copia de Alreaidy que sigue existiendo (como la de desarrollo)
+otra_copia = os.path.join(tempfile.mkdtemp(), "Ana Maria", "alreaidy")  # otra copia que sigue existiendo, con un espacio
+os.makedirs(otra_copia)
 open(os.path.join(otra_copia, "servidor_mcp.py"), "w").close()
 servidor_otra = os.path.join(otra_copia, "servidor_mcp.py")
 casa = tempfile.mkdtemp()
@@ -1372,16 +1425,80 @@ if codex_antes is None:
 else:
     os.environ["CODEX_HOME"] = codex_antes
 
-propia_bin = os.path.join(instalar.AQUI, "bin")
-registro = {"path": rf"C:\Windows;{propia_bin}", "tipo": 2}
+
+
+def quitar(funcion):
+    """Lo que devuelve y escribe uno de los pasos de desinstalar."""
+    salida = io.StringIO()
+    with contextlib.redirect_stdout(salida):
+        r = funcion()
+    return r, salida.getvalue()
+
+
+# Una copia instalada con pip, con todo en carpetas de prueba: su comando, el de otra copia con otro nombre y sus ajustes
+paquetes = tempfile.mkdtemp()  # su site-packages
+open(os.path.join(paquetes, "otro_paquete.py"), "w").close()
+local_antes, os.environ["LOCALAPPDATA"] = os.environ.get("LOCALAPPDATA"), tempfile.mkdtemp()
+AQUI_ANTES, instalar.AQUI = instalar.AQUI, paquetes
+datos, carpeta_bin = g.carpeta_datos(), instalar.carpeta_bin()
+propio, de_otra = os.path.join(carpeta_bin, "alreaidy.cmd"), os.path.join(carpeta_bin, "alreaidy-prueba.cmd")
+registro = {"path": rf"C:\Windows;{carpeta_bin}", "tipo": 2}
 guardados_path = (instalar._leer_path_usuario, instalar._guardar_path_usuario)
 instalar._leer_path_usuario = lambda: (registro["path"], registro["tipo"])
 instalar._guardar_path_usuario = lambda valor, tipo: registro.update(path=valor)
-with contextlib.redirect_stdout(io.StringIO()):
-    r = instalar.quitar_comando()
-espera("quitar el comando: su carpeta sale del PATH y lo demas queda", r is True and registro["path"] == r"C:\Windows",
-       registro)
+instalar.escribir_comando()
+for ruta in (de_otra, os.path.join(datos, "alreaidy.yaml")):
+    open(ruta, "w").close()
+r, texto = quitar(instalar.quitar_comando)
+espera("quitar el comando: borra el de esta copia; si queda el de otra, la carpeta sigue en el PATH",
+       r is True and not os.path.exists(propio) and os.path.exists(de_otra) and carpeta_bin in registro["path"], (registro, texto))
+r, texto = quitar(instalar.quitar_ajustes)
+espera("y los ajustes, que comparten, se quedan", r is True and os.path.isfile(os.path.join(datos, "alreaidy.yaml")), texto)
+os.replace(de_otra, propio)  # un alreaidy.cmd que no lanza este paquete
+r, texto = quitar(instalar.quitar_comando)
+espera("si el comando es el de otra copia, no lo toca", r is True and os.path.exists(propio) and "otra copia" in texto, texto)
+instalar.escribir_comando()
+r, texto = quitar(instalar.quitar_comando)
+espera("sin mas copias: la carpeta del comando sale del PATH, lo demas del PATH queda",
+       r is True and registro["path"] == r"C:\Windows" and not os.path.exists(carpeta_bin), (registro, texto))
+espera("quitarlo otra vez: dice que no estaba", quitar(instalar.quitar_comando) == (True, "  No estaba.\n"))
+open(os.path.join(datos, "mis notas.txt"), "w").close()
+r, texto = quitar(instalar.quitar_ajustes)
+espera("los ajustes: borra solo su archivo; si hay algo tuyo en la carpeta, se queda",
+       r is True and os.listdir(datos) == ["mis notas.txt"], (os.listdir(datos), texto))
+os.remove(os.path.join(datos, "mis notas.txt"))
+quitar(instalar.quitar_ajustes)
+espera("y si no queda nada, quita tambien la carpeta", not os.path.exists(datos))
 instalar._leer_path_usuario, instalar._guardar_path_usuario = guardados_path
+
+con_pip_hecho, sale_de_pip = [], {"codigo": 0}
+
+
+def pip_falso(orden, **kw):
+    con_pip_hecho.append((orden, kw.get("cwd")))
+    return subprocess.CompletedProcess(orden, sale_de_pip["codigo"], stdout="", stderr="externally-managed-environment")
+
+
+run_antes, subprocess.run = subprocess.run, pip_falso
+r, texto = quitar(instalar.quitar_paquete)
+espera("instalado con pip: lo quita pip, sin tocar los demas paquetes de Python, y desde una carpeta neutra",
+       r is True and con_pip_hecho == [([sys.executable, "-m", "pip", "uninstall", "-y", "alreaidy"], tempfile.gettempdir())]
+       and os.listdir(paquetes) == ["otro_paquete.py"], (con_pip_hecho, texto))
+sale_de_pip["codigo"] = 1
+r, texto = quitar(instalar.quitar_paquete)
+espera("si pip no puede (o se instalo con uv, pipx...): dice por que y como hacerlo",
+       r is False and "externally-managed" in texto and "-m pip uninstall alreaidy" in texto, texto)
+con_pip_hecho.clear()
+instalar.AQUI = AQUI_ANTES
+r, texto = quitar(instalar.quitar_paquete)
+r2, texto2 = quitar(instalar.quitar_ajustes)
+subprocess.run = run_antes
+espera("una copia con su propia carpeta (un clon): ni pip, ni se borra la carpeta, ni sus ajustes",
+       r is True and r2 is True and not con_pip_hecho and "no la borro" in texto and "no los toco" in texto2, (texto, texto2))
+if local_antes is None:
+    del os.environ["LOCALAPPDATA"]
+else:
+    os.environ["LOCALAPPDATA"] = local_antes
 
 
 class OllamaParaDesinstalar:
@@ -1400,26 +1517,26 @@ class OllamaParaDesinstalar:
 
 
 hecho = {}
-guardados = (instalar.quitar_de_claude_code, instalar.quitar_de_codex, instalar.quitar_comando, instalar.otras_copias,
-             instalar.desinstalar_ollama, alreaidy._procesos_en, alreaidy._programar_borrado,
-             alreaidy.ollama_local, alreaidy.AQUI, g.modelos_instalados)
-instalar.quitar_de_claude_code = lambda solo_esta=False: hecho.setdefault("claude", solo_esta) or True
-instalar.quitar_de_codex = lambda: hecho.setdefault("codex", True)
-instalar.quitar_comando = lambda: hecho.setdefault("path", True)
-instalar.desinstalar_ollama = lambda: hecho.setdefault("ollama", True)
-alreaidy._programar_borrado = lambda carpeta: hecho.setdefault("carpeta", carpeta)
+pasos = ("quitar_de_claude_code", "quitar_de_codex", "quitar_comando", "quitar_ajustes", "quitar_paquete", "otras_copias",
+         "desinstalar_ollama", "AQUI")
+guardados = {n: getattr(instalar, n) for n in pasos}
+guardados_mas = (alreaidy.ollama_local, g.modelos_instalados)
+instalar.quitar_de_claude_code = lambda solo_esta=False: hecho.setdefault("claude", solo_esta)
+for nombre, paso in (("quitar_de_codex", "codex"), ("quitar_comando", "path"), ("quitar_ajustes", "ajustes"),
+                     ("desinstalar_ollama", "ollama")):
+    setattr(instalar, nombre, lambda paso=paso: hecho.setdefault(paso, True))
+instalar.quitar_paquete = lambda: hecho.setdefault("paquete", hecho_pip["bien"])
+hecho_pip = {"bien": True}
 alreaidy.ollama_local = ollama_desinst = OllamaParaDesinstalar()
-alreaidy.AQUI = instalada = tempfile.mkdtemp()  # una copia con carpeta propia, sin .git
-shutil.copy(os.path.join(RAIZ, "pyproject.toml"), instalada)
+instalar.AQUI = paquetes  # instalado con pip
 g.modelos_instalados = lambda: {"qwen2.5-coder:7b"}
 con_grafica(8.0)
 
 
-def desinstalar(*argumentos, otras=(), procesos=()):
+def desinstalar(*argumentos, otras=()):
     hecho.clear()
     OllamaParaDesinstalar.borrados = []
     instalar.otras_copias = lambda: list(otras)
-    alreaidy._procesos_en = lambda carpeta: list(procesos)
     return alreaidy_dice("desinstalar", *argumentos)
 
 
@@ -1428,43 +1545,24 @@ codigo, texto = desinstalar()
 espera("desinstalar sin nadie delante (y sin 'si'): no toca nada", codigo == 0 and not hecho
        and "No he tocado nada" in texto, (hecho, texto))
 codigo, texto = desinstalar("si")
-espera("desinstalar si: lo quita de los agentes y del PATH, borra el modelo (por defecto si), deja Ollama (por "
-       "defecto no) y borra la carpeta al acabar",
-       codigo == 0 and hecho.get("claude") is True and hecho.get("codex") and hecho.get("path")
-       and ollama_desinst.borrados == ["qwen2.5-coder:7b"] and "ollama" not in hecho
-       and hecho.get("carpeta") == instalada and "Alreaidy desinstalado" in texto, (hecho, texto))
+espera("desinstalar si: lo quita de los agentes y del PATH, borra el modelo (por defecto si) y los ajustes, deja "
+       "Ollama (por defecto no) y quita el paquete lo ultimo",
+       codigo == 0 and list(hecho) == ["claude", "codex", "path", "ajustes", "paquete"] and hecho["claude"] is True
+       and ollama_desinst.borrados == ["qwen2.5-coder:7b"] and "Alreaidy desinstalado" in texto, (hecho, texto))
 codigo, texto = desinstalar("si", otras=[otra_copia])
 espera("si otra copia de Alreaidy sigue registrada, no borra el modelo (lo comparten)",
-       not ollama_desinst.borrados and "Otra copia de Alreaidy" in texto and hecho.get("carpeta"), texto)
-codigo, texto = desinstalar("si", procesos=["python.exe"])
-espera("si una conversacion abierta usa la carpeta, no la borra: dice que se cierre y que se borre a mano",
-       codigo == 1 and "carpeta" not in hecho and "No la puedo borrar aun" in texto and instalada in texto, texto)
-alreaidy.AQUI = con_pip  # site-packages: borrarla seria borrar todos los paquetes de Python del usuario
+       not ollama_desinst.borrados and "Otra copia de Alreaidy" in texto and "paquete" in hecho, texto)
+hecho_pip["bien"] = False
 codigo, texto = desinstalar("si")
-espera("instalado con pip, NUNCA borra la carpeta (es la de todos los paquetes de Python): dice como quitarlo con pip",
-       codigo == 1 and "carpeta" not in hecho and "-m pip uninstall alreaidy" in texto
-       and "borra esta carpeta" not in texto, (hecho, texto))
-alreaidy.AQUI = instalada
-os.makedirs(os.path.join(instalada, ".git"))
+espera("si algo no se ha podido quitar: acaba con error y lo dice", codigo == 1 and "algo por hacer" in texto, texto)
+hecho_pip["bien"] = True
+instalar.AQUI = guardados["AQUI"]  # este clon
 codigo, texto = desinstalar("si")
-espera("una copia de desarrollo (con .git): la quita de todo, pero la carpeta no la borra",
-       codigo == 0 and "carpeta" not in hecho and "copia de desarrollo" in texto and hecho.get("claude"), texto)
+espera("en un clon avisa de que su carpeta no se borra", codigo == 0 and "no borra la carpeta" in texto, texto)
 sys.stdin = stdin_antes
-(instalar.quitar_de_claude_code, instalar.quitar_de_codex, instalar.quitar_comando, instalar.otras_copias,
- instalar.desinstalar_ollama, alreaidy._procesos_en, alreaidy._programar_borrado,
- alreaidy.ollama_local, alreaidy.AQUI, g.modelos_instalados) = guardados
-espera("en una carpeta que nadie usa no hay programas ejecutandose (lo mira Windows de verdad)",
-       alreaidy._procesos_en(tempfile.mkdtemp()) == [])
-borrable = os.path.join(tempfile.mkdtemp(), "Carpeta con espacios")  # una ruta con espacios, como muchas de usuario
-os.makedirs(os.path.join(borrable, "dentro"))
-open(os.path.join(borrable, "dentro", "algo.txt"), "w").close()
-alreaidy._programar_borrado(borrable)
-for _ in range(40):  # unos 3 s de espera y el borrado
-    if not os.path.exists(borrable):
-        break
-    time.sleep(0.25)
-espera("el borrado de la carpeta al acabar funciona de verdad (con espacios en la ruta)", not os.path.exists(borrable),
-       os.listdir(borrable) if os.path.exists(borrable) else "")
+for nombre, valor in guardados.items():
+    setattr(instalar, nombre, valor)
+alreaidy.ollama_local, g.modelos_instalados = guardados_mas
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
 print("\n== Paquete mcp que falta o que no sirve: el servidor no arranca y dice por que")
@@ -1481,17 +1579,35 @@ def arrancar(*rutas):
     entorno = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     if rutas:
         entorno["PYTHONPATH"] = os.pathsep.join(rutas)
-    p = subprocess.run([sys.executable, "-S", os.path.join(RAIZ, "servidor_mcp.py")], capture_output=True,
+    p = subprocess.run([sys.executable, "-S", instalar.SERVIDOR], capture_output=True,
                        text=True, env=entorno, stdin=subprocess.DEVNULL, timeout=60)
     return p.returncode, p.stderr.strip()
 
 
 codigo, error = arrancar(falso)
-espera("con un mcp que no sirve (3.0.0): dice la version, cual hace falta y que lo arregla el instalador",
-       codigo != 0 and "mcp 3.0.0" in error and "no sirve" in error and "instalar" in error, (codigo, error))
+arreglo = f"{instalar.PYTHON_A_MANO} -m pip install -U alreaidy"
+espera("con un mcp que no sirve (3.0.0): dice la version, cual hace falta y la orden que lo arregla",
+       codigo != 0 and "mcp 3.0.0" in error and "no sirve" in error and arreglo in error, (codigo, error))
 codigo, error = arrancar()
-espera("sin el paquete mcp: dice que falta y que lo arregla el instalador",
-       codigo != 0 and "falta el paquete mcp" in error and "instalar" in error, (codigo, error))
+espera("sin el paquete mcp: dice que falta y la orden que lo arregla",
+       codigo != 0 and "falta el paquete mcp" in error and arreglo in error, (codigo, error))
+
+print("\n== Lanzado desde el proyecto de alguien: sus archivos no se cuelan en lugar de los de Python")
+proyecto = tempfile.mkdtemp()  # con nombres como los de modulos que usan Alreaidy y Python
+for nombre in ("json.py", "mcp.py", "instalar.py", "grafica.py", "alreaidy.py"):
+    with open(os.path.join(proyecto, nombre), "w") as f:
+        f.write("raise SystemExit('se ha colado ' + __file__)\n")
+entorno = dict(os.environ, PYTHONPATH=os.path.join(AQUI, "stub"))
+p = subprocess.run([sys.executable, "-B", instalar.COMANDO, "ayuda"], capture_output=True, text=True, cwd=proyecto, env=entorno,
+                   stdin=subprocess.DEVNULL, timeout=60)
+espera("el comando", p.returncode == 0 and "desinstalar" in p.stdout, (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+ver = ("import runpy, sys; sys.path[0] = {0!r}; sys.argv = [{1!r}]; "
+       "import mcp.server.mcpserver as m; m.MCPServer.run = lambda self, *a, **k: print('arranca', [p for p in sys.path if p == {0!r}]); "
+       "runpy.run_path({1!r}, run_name='__main__')").format(instalar.PAQUETE, instalar.SERVIDOR)
+p = subprocess.run([sys.executable, "-B", "-c", ver], capture_output=True, text=True, cwd=proyecto, env=entorno,
+                   stdin=subprocess.DEVNULL, timeout=60)
+espera("el servidor (y quita de la busqueda de modulos la carpeta del paquete, que tiene un instalar.py)",
+       p.stdout.strip() == "arranca []", (p.returncode, p.stdout[-300:], p.stderr[-300:]))
 shutil.rmtree(falso, ignore_errors=True)
 
 

@@ -19,7 +19,7 @@ CLAUDE.md
 carga_masiva.txt
 
 assets/
-# El comando alreaidy: lo crea el instalador en cada PC
+# El comando alreaidy: lo crea 'alreaidy instalar' en cada PC
 bin/
 
 # Lo que genera construir el paquete (pip install ., python -m build)
