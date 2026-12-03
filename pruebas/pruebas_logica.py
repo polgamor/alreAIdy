@@ -1359,6 +1359,10 @@ texto = s._instrucciones()
 espera("las instrucciones dicen por donde empezar, como cambiar los ajustes y que desinstalar solo si se pide",
        "mapa_archivo" in texto and "buscar_en_archivo" in texto and "modelo auto|ninguno" in texto
        and "desactivar" in texto and "desinstalar si (solo si pide desinstalarlo)" in texto, texto)
+propio_antes = instalar.comando_de_esta_copia  # la ruta de un usuario cualquiera, no la de esta carpeta
+instalar.comando_de_esta_copia = lambda: r"C:\Users\Usuario\AppData\Local\Alreaidy\bin\alreaidy.cmd"
+texto = s._instrucciones()
+instalar.comando_de_esta_copia = propio_antes
 espera("y son cortas: van en todas las conversaciones (menos de 600 caracteres, unos 150 tokens)", len(texto) < 600,
        len(texto))
 

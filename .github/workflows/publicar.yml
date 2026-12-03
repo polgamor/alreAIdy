@@ -1,0 +1,97 @@
+# Publica Alreaidy en PyPI, sin contraseñas: PyPI se fía de este archivo de este repositorio ("trusted publishing").
+#
+#   - Botón "Run workflow" (pestaña Actions, "Publicar"): una versión de prueba en TestPyPI, la 1.0.0.devN
+#     (N = el número de la ejecución, para que no se repita).
+#   - Etiqueta v1.0.0 subida a GitHub: la versión de verdad en PyPI. Tiene que coincidir con __version__,
+#     en alreaidy/__init__.py.
+#
+# Antes de publicar, las pruebas de la lógica en Windows: si fallan, no se publica nada.
+name: Publicar
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Pruebas de la lógica (con un MCP y un Ollama falsos)
+        run: python -B pruebas/pruebas_logica.py
+
+  construir:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Versión
+        shell: python
+        run: |
+          import os, pathlib, re
+          archivo = pathlib.Path("alreaidy/__init__.py")
+          texto = archivo.read_text(encoding="utf-8")
+          version = re.search(r'^__version__ = "([^"]+)"', texto, re.M).group(1)
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              etiqueta = os.environ["GITHUB_REF_NAME"]
+              if etiqueta != f"v{version}":
+                  raise SystemExit(f"La etiqueta {etiqueta} no coincide con la versión del código ({version}): "
+                                   f"la etiqueta tiene que ser v{version}")
+              print(f"Versión {version}, para PyPI")
+          else:
+              prueba = f"{version}.dev{os.environ['GITHUB_RUN_NUMBER']}"
+              archivo.write_text(texto.replace(f'"{version}"', f'"{prueba}"', 1), encoding="utf-8")
+              print(f"Versión de prueba {prueba}, para TestPyPI")
+      - name: Construir el paquete
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paquete
+          path: dist/
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/alreaidy
+    permissions:
+      id-token: write  # para identificarse ante TestPyPI sin contraseña
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: paquete
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    if: github.ref_type == 'tag'
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/alreaidy
+    permissions:
+      id-token: write  # para identificarse ante PyPI sin contraseña
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: paquete
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
