@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "alreaidy"
 dynamic = ["version"]
-description = "Your agent has alreaidy read it: an MCP server that lets Claude Code and Codex read big files without spending tokens, using a local AI (Ollama)"
+description = "Your agent has alreAIdy read it: an MCP server that lets Claude Code and Codex read big files without spending tokens, using a local AI (Ollama)"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
