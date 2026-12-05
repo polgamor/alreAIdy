@@ -3,8 +3,9 @@
     py -m pip install alreaidy
     py -m alreaidy instalar
 
-Por orden: el analisis de la grafica, Ollama con su modelo, el registro en Claude Code y en Codex (en los que
-tengas, para todos tus proyectos), el comando alreaidy y una prueba final.
+Por orden: el analisis de la grafica (si no llega para la IA, avisa y deja elegir: seguir con la IA lenta, sin
+ella o cancelar), Ollama con su modelo, el registro en Claude Code y en Codex (en los que tengas, para todos tus
+proyectos), el comando alreaidy y una prueba final.
 Se puede repetir sin miedo, por ejemplo al cambiar de grafica: lo que ya esta hecho se salta.
 Aqui tambien esta lo contrario, para 'alreaidy desinstalar'. Solo usa la biblioteca estandar de Python.
 """
@@ -66,6 +67,58 @@ def grafica() -> dict:
     return recomendado
 
 
+def aviso_grafica(recomendado: dict) -> str:
+    """Si la grafica no llega para la IA (menos de 6 GB, integrada o ninguna), avisa de que Alreaidy esta pensado
+    para graficas potentes y deja elegir: 'ia' (la IA igualmente, lenta), 'sin_ia' o 'cancelar'. '' si no hace
+    falta, tambien si ya se eligio el modelo a mano (por ejemplo, en una instalacion anterior). Sin nadie delante,
+    o con 'instalar si', sigue sin IA: no descarga 7 GB para una IA lenta si nadie lo ha elegido."""
+    if recomendado.get("nivel") != "sin_ia":
+        return ""
+    ruta = analizar_grafica.ruta_config()
+    if analizar_grafica.leer_seccion(ruta).get("modelo") not in (None, "", "auto"):
+        return ""
+    pesos = next(gb for nombre, gb, _ in analizar_grafica.MODELOS if nombre == analizar_grafica.MODELO_IA)
+    if recomendado.get("instalado"):
+        descarga = ""
+    elif ollama_local.ejecutable():
+        descarga = f"\n       Hay que descargar el modelo ({analizar_grafica._gb(pesos)} GB)."
+    else:
+        descarga = "\n       Hay que descargar unos 7 GB (Ollama y el modelo)."
+    print("\n  AVISO: Alreaidy esta pensado para tarjetas graficas potentes, y la tuya no llega.\n"
+          "  Puedes usarlo igual, pero no esperes los resultados de una grafica potente. Elige:\n"
+          f"    1. Seguir con la IA: ira unas {round(analizar_grafica.lentitud(0))} veces mas lenta, y los archivos "
+          f"muy grandes no los leera con ella.{descarga}\n"
+          "    2. Seguir sin la IA: solo el mapa y la busqueda de los archivos, que van al instante.\n"
+          "    3. Cancelar: quito lo que se ha instalado.")
+    opcion = elegir_opcion("Que prefieres?", ("1", "2", "3"), defecto="2", sin_nadie="2")
+    if opcion == "3":
+        return "cancelar"
+    if opcion == "1":
+        analizar_grafica.elegir(ruta, modelo=analizar_grafica.MODELO_IA)
+        print(f"  Con la IA. Si va demasiado lenta, la quitas con: {NOMBRE} modelo {analizar_grafica.SIN_IA}")
+        return "ia"
+    return "sin_ia"
+
+
+def elegir_opcion(texto: str, opciones: tuple, defecto: str, sin_nadie: str) -> str:
+    """Una de las opciones ('1', '2'...); con Enter, defecto. Sin nadie delante, o con ALREAIDY_SI=1, sin_nadie."""
+    if os.environ.get("ALREAIDY_SI") == "1":
+        print(f"  (Con 'si', la {sin_nadie}.)")
+        return sin_nadie
+    lista = f"{', '.join(opciones[:-1])} o {opciones[-1]}"
+    if sys.stdin and sys.stdin.isatty():
+        for _ in range(5):
+            try:
+                respuesta = input(f"  {texto} ({lista}; con Enter, {defecto}) ").strip()
+            except EOFError:  # en Windows, la entrada vacia (NUL) dice ser una consola: se nota aqui
+                break
+            if respuesta in opciones or not respuesta:
+                return respuesta or defecto
+            print(f"  Escribe {lista}.")
+    print(f"  (Sin nadie que elija: la {sin_nadie}.)")
+    return sin_nadie
+
+
 def _tamano(url: str):
     """Lo que ocupa lo que hay en url, en bytes, sin descargarlo; None si no se sabe."""
     try:
@@ -91,10 +144,11 @@ def _descargar_archivo(url: str, destino: str) -> None:
     print()
 
 
-def instalar_ollama(modelo: str) -> bool:
+def instalar_ollama(modelo: str, preguntar_antes: bool = True) -> bool:
     """Si la persona quiere, descarga el instalador oficial de Ollama y lo instala en su usuario, sin
     ventanas ni permisos de administrador (es lo que hace el propio Ollama al actualizarse). Sin
-    nadie delante no se instala nada, salvo con 'alreaidy instalar si'."""
+    nadie delante no se instala nada, salvo con 'alreaidy instalar si'. Sin preguntar_antes, si ya lo
+    ha elegido en el aviso de la grafica."""
     if os.name != "nt":
         print(f"  Ollama no esta instalado: instalalo desde {ollama_local.DESCARGA} y escribe: {OTRA_VEZ}")
         return False
@@ -103,7 +157,7 @@ def instalar_ollama(modelo: str) -> bool:
     print("  Para la IA hace falta Ollama: es gratis y es lo que mueve el modelo de IA en tu PC. Se instala en tu")
     print("  usuario, sin permisos de administrador" + (f", y ocupa unos {analizar_grafica._gb(tamano / 2**30)} GB" if tamano else "")
           + "." + (f" Despues se descarga su modelo, {modelo}, de {analizar_grafica._gb(pesos)} GB." if pesos else ""))
-    if not preguntar("Instalo Ollama ahora?", True, sin_consola=False):
+    if preguntar_antes and not preguntar("Instalo Ollama ahora?", True, sin_consola=False):
         print("  No lo instalo. Alreaidy funciona igual con mapa_archivo y buscar_en_archivo (sin IA); para la IA,")
         print(f"  escribe cuando quieras: {OTRA_VEZ}")
         return False
@@ -131,7 +185,8 @@ def instalar_ollama(modelo: str) -> bool:
     return True
 
 
-def ollama(recomendado: dict) -> None:
+def ollama(recomendado: dict, ya_elegido: bool = False) -> None:
+    """Paso 2. ya_elegido: en el aviso de la grafica ha elegido la IA, sabiendo lo que se descarga."""
     paso(2, "Ollama y su modelo")
     base = analizar_grafica.OLLAMA
     eleccion = analizar_grafica.leer_seccion(analizar_grafica.ruta_config()).get("modelo")
@@ -142,7 +197,8 @@ def ollama(recomendado: dict) -> None:
         print(f"  lenta), escribe '{NOMBRE} modelo {analizar_grafica.MODELO_IA}' en una ventana nueva.")
         return
     modelo = ollama_local.nombre_completo(elegido)
-    if ollama_local.ejecutable() is None and not ollama_local.abierto(base) and not instalar_ollama(modelo):
+    if (ollama_local.ejecutable() is None and not ollama_local.abierto(base)
+            and not instalar_ollama(modelo, preguntar_antes=not ya_elegido)):
         return
     if not ollama_local.abrir(base):
         print(f"  Ollama no ha arrancado en 30 s: abrelo desde el menu Inicio y escribe: {OTRA_VEZ}")
@@ -599,6 +655,18 @@ def quitar_comando():
     return True
 
 
+def quitar_lo_instalado() -> bool:
+    """Al cancelar en el aviso de la grafica: quita lo de esta copia, como 'desinstalar' pero sin el modelo ni
+    Ollama, que no los ha instalado (la IA aun no se habia tocado). True si queda todo quitado."""
+    resultados = []
+    for titulo, quitar in (("Claude Code", lambda: quitar_de_claude_code(solo_esta=True)), ("Codex", quitar_de_codex),
+                           (f"El comando {NOMBRE}", quitar_comando), ("Los ajustes", quitar_ajustes),
+                           ("El paquete", quitar_paquete)):  # el paquete, lo ultimo: este programa es parte de el
+        print(f"{titulo}:")
+        resultados.append(quitar())
+    return False not in resultados
+
+
 def quitar_ajustes() -> bool:
     """Borra los ajustes de Alreaidy en este PC (%LOCALAPPDATA%\\Alreaidy), solo sus archivos. Si queda el
     comando de otra copia, los deja: los comparten. Los de un clon van en su carpeta y no se tocan."""
@@ -767,7 +835,7 @@ def main(sin_preguntar: bool = False) -> int:
     if sin_preguntar:
         os.environ["ALREAIDY_SI"] = "1"
     print(f"Alreaidy {__version__}: instalacion\n"
-          "  1. Mira tu grafica y te dice si es compatible con la IA\n"
+          "  1. Mira tu grafica y te dice si es compatible con la IA (si no, te avisa y eliges)\n"
           "  2. Si lo es, instala Ollama si no lo tienes (te pregunta antes) y descarga el modelo de IA\n"
           "  3. Lo activa en Claude Code y en Codex (en los que tengas)\n"
           f"  4. Te deja el comando {NOMBRE}, para ver el estado, cambiar el modelo o desinstalarlo\n"
@@ -780,7 +848,16 @@ def main(sin_preguntar: bool = False) -> int:
     if not preguntar("Seguimos?", True):
         print("Cancelado: no se ha tocado nada.")
         return 1
-    ollama(grafica())
+    recomendado = grafica()
+    eleccion = aviso_grafica(recomendado)
+    if eleccion == "cancelar":
+        print("\nCancelado. Quito lo que se ha instalado:")
+        if quitar_lo_instalado():
+            print("\nAlreaidy quitado de este PC.")
+        else:
+            print("\nHa quedado algo por quitar: mira los mensajes de arriba.")
+        return 1
+    ollama(recomendado, ya_elegido=eleccion == "ia")
     en_claude, en_codex = claude_code(), codex()
     con_comando = comando()
     funciona = prueba()

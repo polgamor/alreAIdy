@@ -876,17 +876,26 @@ else:
 shutil.rmtree(casa_codex, ignore_errors=True)
 
 
-def instalar_con(en_claude, en_codex, funciona=True, seguimos=True, con_mcp=True, orden=("instalar",)):
+def instalar_con(en_claude, en_codex, funciona=True, seguimos=True, con_mcp=True, orden=("instalar",), aviso="",
+                 quitado=True):
     """'alreaidy instalar' segun lo que haya salido de cada paso (los pasos, simulados: si no, registrarian
-    Alreaidy y pondrian el comando en el PATH de verdad)."""
+    Alreaidy y pondrian el comando en el PATH de verdad). Devuelve tambien con que se ha llamado a cada paso."""
     import contextlib
     import io
     from alreaidy import comando
-    hechos = []
-    pasos = {"grafica": {}, "ollama": None, "claude_code": en_claude, "codex": en_codex, "comando": True, "prueba": funciona}
+    hechos, llamadas = [], {}
+    pasos = {"grafica": {}, "aviso_grafica": aviso, "ollama": None, "claude_code": en_claude, "codex": en_codex,
+             "comando": True, "prueba": funciona, "quitar_lo_instalado": quitado}
     guardados = {n: getattr(instalar, n) for n in (*pasos, "preguntar")}
+
+    def simulado(n, sale):
+        def paso(*a, **k):
+            hechos.append(n)
+            llamadas[n] = k
+            return sale
+        return paso
     for n, sale in pasos.items():
-        setattr(instalar, n, lambda *a, n=n, sale=sale: hechos.append(n) or sale)
+        setattr(instalar, n, simulado(n, sale))
     instalar.preguntar = lambda texto, defecto, sin_consola=None: seguimos
     buscar, si_antes = instalar.importlib.util.find_spec, os.environ.pop("ALREAIDY_SI", None)
     if not con_mcp:
@@ -903,7 +912,7 @@ def instalar_con(en_claude, en_codex, funciona=True, seguimos=True, con_mcp=True
             os.environ["ALREAIDY_SI"] = si_antes
         for n, f in guardados.items():
             setattr(instalar, n, f)
-    return codigo, salida.getvalue(), hechos, dice_si
+    return codigo, salida.getvalue(), hechos, dice_si, llamadas
 
 
 for caso, claude, cdx, codigo, dice in [
@@ -914,7 +923,8 @@ for caso, claude, cdx, codigo, dice in [
     ("uno ha fallado: acaba con error", False, True, 1, "Ha quedado algo por hacer"),
 ]:
     r = instalar_con(claude, cdx)
-    espera(f"alreaidy instalar, {caso}", r[0] == codigo and dice in r[1] and len(r[2]) == 6, r)
+    espera(f"alreaidy instalar, {caso}", r[0] == codigo and dice in r[1] and r[2] == [
+        "grafica", "aviso_grafica", "ollama", "claude_code", "codex", "comando", "prueba"], r)
 r = instalar_con(True, True, seguimos=False)
 espera("alreaidy instalar cuenta lo que va a hacer y, si se le dice que no, no toca nada",
        r[0] == 1 and not r[2] and "instala Ollama si no lo tienes (te pregunta antes)" in r[1] and "no se ha tocado nada" in r[1], r)
@@ -923,6 +933,17 @@ espera("sin el paquete mcp: no toca nada y da la orden de pip que lo arregla",
        r[0] == 1 and not r[2] and f"{instalar.PYTHON_A_MANO} -m pip install" in r[1], r)
 espera("alreaidy instalar si: dice que si a todo; sin el 'si', no",
        instalar_con(True, None, orden=("instalar", "si"))[3] is True and instalar_con(True, None)[3] is False)
+r = instalar_con(True, True, aviso="cancelar")
+espera("grafica que no llega y cancela: quita lo instalado y no sigue (ni Ollama, ni los agentes, ni el comando)",
+       r[0] == 1 and r[2] == ["grafica", "aviso_grafica", "quitar_lo_instalado"] and "Alreaidy quitado" in r[1], r)
+r = instalar_con(True, True, aviso="cancelar", quitado=False)
+espera("y si no ha podido quitarlo todo, lo dice", r[0] == 1 and "algo por quitar" in r[1], r)
+r = instalar_con(True, True, aviso="ia")
+espera("si elige la IA igualmente: no le vuelve a preguntar por Ollama (ya sabe lo que se descarga)",
+       r[0] == 0 and r[4]["ollama"] == {"ya_elegido": True}, r)
+r = instalar_con(True, True, aviso="sin_ia")
+espera("si elige sin IA, o la grafica llega: Ollama pregunta como siempre",
+       r[0] == 0 and r[4]["ollama"] == {"ya_elegido": False} and instalar_con(True, True)[4]["ollama"] == {"ya_elegido": False}, r)
 
 print("\n== Instalar sin pisar otra instalacion (por ejemplo, la de desarrollo)")
 import importlib  # noqa: E402
@@ -1029,7 +1050,7 @@ def instalador_falso(codigo, instala=True):
     return run
 
 
-def con_ollama_que_falta(run, **cambios):
+def con_ollama_que_falta(run, preguntar_antes=True, **cambios):
     """instalar_ollama con todo simulado: lo que devuelve y lo que escribe en pantalla."""
     global falso
     falso = OllamaQueFalta()
@@ -1044,7 +1065,7 @@ def con_ollama_que_falta(run, **cambios):
     salida = io.StringIO()
     try:
         with contextlib.redirect_stdout(salida):
-            r = instalar.instalar_ollama("qwen2.5-coder:7b")
+            r = instalar.instalar_ollama("qwen2.5-coder:7b", preguntar_antes=preguntar_antes)
     finally:
         for n, f in guardados.items():
             setattr(instalar, n, f)
@@ -1056,6 +1077,9 @@ stdin_antes, sys.stdin = sys.stdin, io.StringIO("")  # sin nadie delante
 r, texto = con_ollama_que_falta(instalador_falso(0))
 espera("sin nadie delante no instala nada, y avisa de lo que ocupa Ollama y su modelo",
        r is False and not hechos["descargas"] and "1,9 GB" in texto and "4,7 GB" in texto and "No lo instalo" in texto, texto)
+r, texto = con_ollama_que_falta(instalador_falso(0), preguntar_antes=False)
+espera("si ya ha elegido la IA en el aviso de la grafica, no vuelve a preguntar: lo instala",
+       r is True and hechos["descargas"] == [instalar.OLLAMA_INSTALADOR] and "Ollama instalado" in texto, (r, texto))
 os.environ["ALREAIDY_SI"] = "1"  # alguien que dice que si
 r, texto = con_ollama_que_falta(instalador_falso(0))
 setup = os.path.join(tempfile.gettempdir(), "OllamaSetup-alreaidy.exe")
@@ -1070,7 +1094,7 @@ espera("sin sitio en el disco: no descarga y lo dice", r is False and not hechos
        texto)
 con_grafica(4.0)  # un PC que no llega al minimo para la IA
 intentos, guardados = [], (instalar.ollama_local, instalar.instalar_ollama)
-instalar.ollama_local, instalar.instalar_ollama = OllamaQueFalta(), lambda modelo: intentos.append(modelo) or False
+instalar.ollama_local, instalar.instalar_ollama = OllamaQueFalta(), lambda modelo, **k: intentos.append(modelo) or False
 salida = io.StringIO()
 with contextlib.redirect_stdout(salida):
     instalar.ollama(g.recomendar(nvidia(4.0, 0.1), todos))
@@ -1078,9 +1102,79 @@ instalar.ollama_local, instalar.instalar_ollama = guardados
 texto = salida.getvalue()
 espera("sin IA (4 GB): no instala Ollama ni descarga el modelo, aunque se diga que si a todo, y explica como activarla",
        not intentos and "Sin IA" in texto and "qwen2.5-coder:7b" in texto, texto)
-con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 del os.environ["ALREAIDY_SI"]
 sys.stdin = stdin_antes
+
+print("\n== Aviso si la grafica no llega para la IA (con alguien delante simulado)")
+
+
+class Consola:
+    """Alguien delante que responde, por orden, lo que haya en respuestas (y despues, nada: EOF)."""
+    def __init__(self, *respuestas):
+        self.respuestas = list(respuestas)
+
+    def isatty(self):
+        return True
+
+    def responder(self, texto=""):
+        if not self.respuestas:
+            raise EOFError
+        return self.respuestas.pop(0)
+
+
+def aviso_con(vram, *respuestas, eleccion=None, consola=True, instalados=todos, ollama=False, grafica=None):
+    """Lo que devuelve y escribe aviso_grafica con una grafica NVIDIA de vram GB (u otra), y el modelo que
+    queda elegido. ollama: si Ollama esta instalado."""
+    con_grafica(vram, eleccion)
+    recomendado = g.recomendar(grafica or nvidia(vram, 0.2), instalados)
+    falso_ollama = OllamaQueFalta()
+    falso_ollama.instalado = ollama
+    stdin_antes, sys.stdin = sys.stdin, (Consola(*respuestas) if consola else io.StringIO(""))
+    ollama_antes, instalar.ollama_local = instalar.ollama_local, falso_ollama
+    instalar.input = sys.stdin.responder if consola else (lambda texto="": "")
+    salida = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(salida):
+            r = instalar.aviso_grafica(recomendado)
+    finally:
+        sys.stdin, instalar.ollama_local = stdin_antes, ollama_antes
+        del instalar.input
+    return r, salida.getvalue(), g.leer_seccion(config).get("modelo")
+
+
+r = aviso_con(8.0)
+espera("con una grafica que llega (8 GB o 6 GB) no avisa de nada", r[:2] == ("", "") and aviso_con(6.0)[:2] == ("", ""), r)
+r = aviso_con(4.0, "3")
+espera("con 4 GB avisa de que esta pensado para graficas potentes, de que no espere los mismos resultados y de "
+       "cuanto mas lenta ira; con 3, cancelar (sin tocar el modelo elegido)",
+       r[0] == "cancelar" and "pensado para tarjetas graficas potentes" in r[1] and "no esperes los resultados" in r[1]
+       and "9 veces mas lenta" in r[1] and r[2] in (None, "auto"), r)
+r = aviso_con(4.0, "1")
+espera("con 1, la IA igualmente: la deja elegida (el 7b) y dice como quitarla si va demasiado lenta",
+       r[0] == "ia" and r[2] == "qwen2.5-coder:7b" and "modelo ninguno" in r[1], r)
+r = aviso_con(4.0, "")
+espera("con Enter, sin IA (lo que no descarga nada), y el modelo sigue en auto: si cambia la grafica, la usara",
+       r[0] == "sin_ia" and r[2] in (None, "auto"), r)
+r = aviso_con(4.0, "x", "1")
+espera("si responde otra cosa, se lo vuelve a preguntar", r[0] == "ia" and "Escribe 1, 2 o 3" in r[1], r)
+r = aviso_con(4.0, consola=False)
+espera("sin nadie delante: avisa igual y sigue sin IA", r[0] == "sin_ia" and "AVISO" in r[1]
+       and "Sin nadie que elija" in r[1], r)
+os.environ["ALREAIDY_SI"] = "1"
+r = aviso_con(4.0, "1")
+del os.environ["ALREAIDY_SI"]
+espera("con 'instalar si', tambien sin IA: no descarga 7 GB para una IA lenta si nadie lo ha elegido",
+       r[0] == "sin_ia" and r[2] in (None, "auto"), r)
+espera("si ya se eligio el modelo a mano (otra instalacion), no vuelve a preguntar",
+       aviso_con(4.0, eleccion={"modelo": "ninguno"})[:2] == ("", "")
+       and aviso_con(4.0, eleccion={"modelo": "qwen2.5-coder:7b"})[:2] == ("", ""))
+espera("dice lo que hay que descargar: 7 GB sin Ollama, solo el modelo con Ollama y nada si ya esta",
+       "unos 7 GB (Ollama y el modelo)" in aviso_con(4.0, "2", instalados=set())[1]
+       and "descargar el modelo (4,7 GB)" in aviso_con(4.0, "2", instalados=set(), ollama=True)[1]
+       and "descargar" not in aviso_con(4.0, "2")[1])
+r = aviso_con(0.0, "2", grafica={"nombre": "Intel UHD", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "integrada"})
+espera("con solo la grafica integrada, tambien avisa", r[0] == "sin_ia" and "AVISO" in r[1], r)
+con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 
 print("\n== El comando alreaidy: en el PATH de tu usuario (simulado) y su estado")
 AL_PATH = (instalar.carpeta_bin, instalar.COMANDO, os.environ.get("LOCALAPPDATA"))
@@ -1563,6 +1657,20 @@ hecho_pip["bien"] = True
 instalar.AQUI = guardados["AQUI"]  # este clon
 codigo, texto = desinstalar("si")
 espera("en un clon avisa de que su carpeta no se borra", codigo == 0 and "no borra la carpeta" in texto, texto)
+hecho.clear()
+OllamaParaDesinstalar.borrados = []
+with contextlib.redirect_stdout(io.StringIO()):
+    todo = instalar.quitar_lo_instalado()
+espera("cancelar en el aviso de la grafica quita lo mismo que desinstalar (el paquete, lo ultimo), menos el modelo "
+       "y Ollama, que no los ha instalado",
+       todo is True and list(hecho) == ["claude", "codex", "path", "ajustes", "paquete"] and hecho["claude"] is True
+       and not OllamaParaDesinstalar.borrados, hecho)
+hecho.clear()
+hecho_pip["bien"] = False
+with contextlib.redirect_stdout(io.StringIO()):
+    todo = instalar.quitar_lo_instalado()
+hecho_pip["bien"] = True
+espera("y si algo no se ha podido quitar, lo dice", todo is False, hecho)
 sys.stdin = stdin_antes
 for nombre, valor in guardados.items():
     setattr(instalar, nombre, valor)

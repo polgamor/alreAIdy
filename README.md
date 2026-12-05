@@ -19,7 +19,7 @@ Tu agente ya no tiene que leerse un archivo de 5.000 líneas entero: le pide a A
 
 La primera orden descarga Alreaidy desde [PyPI](https://pypi.org/project/alreaidy/), el catálogo oficial de paquetes de Python. La segunda lo deja listo en tu PC. Te explica lo que va a hacer, te pregunta antes de empezar y después:
 
-- mira tu tarjeta gráfica y te dice si es compatible con la IA (ver [Qué necesitas](#qué-necesitas)); si no lo es, instala Alreaidy sin IA;
+- mira tu tarjeta gráfica y te dice si es compatible con la IA (ver [Qué necesitas](#qué-necesitas)); si no lo es, te avisa de que Alreaidy está pensado para gráficas potentes y eliges: seguir con la IA, que irá muy lenta, seguir sin ella o cancelar (y quita lo que se haya instalado);
 - si es compatible y no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
 - descarga el modelo de IA;
 - lo activa en Claude Code y en Codex (en los que tengas), para todos tus proyectos;
@@ -51,7 +51,7 @@ py -m venv .venv
   | --- | --- |
   | 8 GB o más | Entera en la gráfica: rápida |
   | 6 GB | Una parte va al procesador: un 20 % más lenta, más o menos |
-  | Menos de 6 GB, la integrada del procesador o ninguna | Alreaidy se instala sin IA: el índice y la búsqueda funcionan igual de rápido |
+  | Menos de 6 GB, la integrada del procesador o ninguna | Te avisa al instalar y eliges: sin IA (el índice y la búsqueda funcionan igual de rápido) o con la IA, unas 9 veces más lenta |
 
   Está probado con NVIDIA. Con AMD e Intel debería funcionar igual (Ollama las usa con Vulkan), pero aún no se ha probado.
 - Espacio en disco, si tu gráfica es compatible: unos 2 GB para Ollama, si no lo tienes, y 4,7 GB para el modelo de IA.
