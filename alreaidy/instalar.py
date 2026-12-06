@@ -81,39 +81,38 @@ def aviso_grafica(recomendado: dict) -> str:
     if recomendado.get("instalado"):
         descarga = ""
     elif ollama_local.ejecutable():
-        descarga = f"\n       Hay que descargar el modelo ({analizar_grafica._gb(pesos)} GB)."
+        descarga = f"; descarga {analizar_grafica._gb(pesos)} GB"
     else:
-        descarga = "\n       Hay que descargar unos 7 GB (Ollama y el modelo)."
-    print("\n  AVISO: Alreaidy esta pensado para tarjetas graficas potentes, y la tuya no llega.\n"
-          "  Puedes usarlo igual, pero no esperes los resultados de una grafica potente. Elige:\n"
-          f"    1. Seguir con la IA: ira unas {round(analizar_grafica.lentitud(0))} veces mas lenta, y los archivos "
-          f"muy grandes no los leera con ella.{descarga}\n"
-          "    2. Seguir sin la IA: solo el mapa y la busqueda de los archivos, que van al instante.\n"
-          "    3. Cancelar: quito lo que se ha instalado.")
-    opcion = elegir_opcion("Que prefieres?", ("1", "2", "3"), defecto="2", sin_nadie="2")
+        descarga = "; descarga 7 GB"
+    print("\n  AVISO: Alreaidy esta pensado para graficas potentes, con la tuya no esperes buenos resultados.\n"
+          f"    1. Seguir con IA (unas {round(analizar_grafica.lentitud(0))} veces mas lenta{descarga})\n"
+          "    2. Seguir sin IA (solo mapa y busqueda)\n"
+          "    3. Cancelar")
+    opcion = elegir_opcion("Elige", ("1", "2", "3"), sin_nadie="2")
     if opcion == "3":
         return "cancelar"
     if opcion == "1":
         analizar_grafica.elegir(ruta, modelo=analizar_grafica.MODELO_IA)
-        print(f"  Con la IA. Si va demasiado lenta, la quitas con: {NOMBRE} modelo {analizar_grafica.SIN_IA}")
+        print(f"  Con IA. Para quitarla: {NOMBRE} modelo {analizar_grafica.SIN_IA}")
         return "ia"
     return "sin_ia"
 
 
-def elegir_opcion(texto: str, opciones: tuple, defecto: str, sin_nadie: str) -> str:
-    """Una de las opciones ('1', '2'...); con Enter, defecto. Sin nadie delante, o con ALREAIDY_SI=1, sin_nadie."""
+def elegir_opcion(texto: str, opciones: tuple, sin_nadie: str) -> str:
+    """Una de las opciones ('1', '2'...): lo pregunta hasta que se elija una (Enter solo no vale). Sin nadie
+    delante, o con ALREAIDY_SI=1, sin_nadie."""
     if os.environ.get("ALREAIDY_SI") == "1":
         print(f"  (Con 'si', la {sin_nadie}.)")
         return sin_nadie
     lista = f"{', '.join(opciones[:-1])} o {opciones[-1]}"
     if sys.stdin and sys.stdin.isatty():
-        for _ in range(5):
+        while True:
             try:
-                respuesta = input(f"  {texto} ({lista}; con Enter, {defecto}) ").strip()
+                respuesta = input(f"  {texto} {lista}: ").strip()
             except EOFError:  # en Windows, la entrada vacia (NUL) dice ser una consola: se nota aqui
                 break
-            if respuesta in opciones or not respuesta:
-                return respuesta or defecto
+            if respuesta in opciones:
+                return respuesta
             print(f"  Escribe {lista}.")
     print(f"  (Sin nadie que elija: la {sin_nadie}.)")
     return sin_nadie

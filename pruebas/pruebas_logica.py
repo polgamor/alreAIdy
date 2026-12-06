@@ -1145,16 +1145,19 @@ def aviso_con(vram, *respuestas, eleccion=None, consola=True, instalados=todos, 
 r = aviso_con(8.0)
 espera("con una grafica que llega (8 GB o 6 GB) no avisa de nada", r[:2] == ("", "") and aviso_con(6.0)[:2] == ("", ""), r)
 r = aviso_con(4.0, "3")
-espera("con 4 GB avisa de que esta pensado para graficas potentes, de que no espere los mismos resultados y de "
+espera("con 4 GB avisa de que esta pensado para graficas potentes, de que no espere buenos resultados y de "
        "cuanto mas lenta ira; con 3, cancelar (sin tocar el modelo elegido)",
-       r[0] == "cancelar" and "pensado para tarjetas graficas potentes" in r[1] and "no esperes los resultados" in r[1]
+       r[0] == "cancelar" and "pensado para graficas potentes" in r[1] and "no esperes buenos resultados" in r[1]
        and "9 veces mas lenta" in r[1] and r[2] in (None, "auto"), r)
 r = aviso_con(4.0, "1")
-espera("con 1, la IA igualmente: la deja elegida (el 7b) y dice como quitarla si va demasiado lenta",
+espera("con 1, la IA igualmente: la deja elegida (el 7b) y dice como quitarla",
        r[0] == "ia" and r[2] == "qwen2.5-coder:7b" and "modelo ninguno" in r[1], r)
-r = aviso_con(4.0, "")
-espera("con Enter, sin IA (lo que no descarga nada), y el modelo sigue en auto: si cambia la grafica, la usara",
+r = aviso_con(4.0, "2")
+espera("con 2, sin IA, y el modelo sigue en auto: si cambia la grafica, la usara",
        r[0] == "sin_ia" and r[2] in (None, "auto"), r)
+r = aviso_con(4.0, "", "", "3")
+espera("Enter solo no elige nada: lo vuelve a preguntar hasta que elija", r[0] == "cancelar"
+       and r[1].count("Escribe 1, 2 o 3") == 2 and "Enter" not in r[1], r)
 r = aviso_con(4.0, "x", "1")
 espera("si responde otra cosa, se lo vuelve a preguntar", r[0] == "ia" and "Escribe 1, 2 o 3" in r[1], r)
 r = aviso_con(4.0, consola=False)
@@ -1169,9 +1172,9 @@ espera("si ya se eligio el modelo a mano (otra instalacion), no vuelve a pregunt
        aviso_con(4.0, eleccion={"modelo": "ninguno"})[:2] == ("", "")
        and aviso_con(4.0, eleccion={"modelo": "qwen2.5-coder:7b"})[:2] == ("", ""))
 espera("dice lo que hay que descargar: 7 GB sin Ollama, solo el modelo con Ollama y nada si ya esta",
-       "unos 7 GB (Ollama y el modelo)" in aviso_con(4.0, "2", instalados=set())[1]
-       and "descargar el modelo (4,7 GB)" in aviso_con(4.0, "2", instalados=set(), ollama=True)[1]
-       and "descargar" not in aviso_con(4.0, "2")[1])
+       "descarga 7 GB" in aviso_con(4.0, "2", instalados=set())[1]
+       and "descarga 4,7 GB" in aviso_con(4.0, "2", instalados=set(), ollama=True)[1]
+       and "descarga" not in aviso_con(4.0, "2")[1])
 r = aviso_con(0.0, "2", grafica={"nombre": "Intel UHD", "vram_gb": 0.0, "en_uso_gb": 0.0, "tipo": "integrada"})
 espera("con solo la grafica integrada, tambien avisa", r[0] == "sin_ia" and "AVISO" in r[1], r)
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
