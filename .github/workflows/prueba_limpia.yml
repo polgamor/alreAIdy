@@ -43,9 +43,9 @@ jobs:
         run: |
           irm https://claude.ai/install.ps1 | iex
           npm install -g @openai/codex
-          # Como al abrir una ventana nueva: lo que los instaladores han puesto en el PATH del usuario
+          # Como al abrir una ventana nueva: la carpeta de Claude Code (Codex ya esta en el PATH, con npm). Solo esa:
+          # el resto del PATH del usuario trae el python falso de la Microsoft Store, que taparia el de verdad
           "$env:USERPROFILE\.local\bin" | Add-Content $env:GITHUB_PATH
-          [Environment]::GetEnvironmentVariable("Path", "User") -split ";" | Where-Object { $_ } | Add-Content $env:GITHUB_PATH
 
       - name: Versiones
         run: |
