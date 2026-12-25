@@ -18,6 +18,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)                       # la carpeta del proyecto, con el paquete alreaidy
 sys.path.insert(0, os.path.join(AQUI, "stub"))       # el MCP falso va primero: no hace falta el de verdad
 sys.path.insert(0, RAIZ)
+# Lo que se comprueba de los mensajes esta en castellano: se fija, porque el Windows de GitHub esta en ingles.
+# Los otros idiomas se prueban aparte, al final.
+os.environ["ALREAIDY_IDIOMA"] = "es"
 from alreaidy import instalar  # noqa: E402
 from alreaidy import servidor as s  # noqa: E402
 
@@ -1292,6 +1295,85 @@ with contextlib.redirect_stdout(salida):
     codigo = alreaidy.main(["inventada"])
 espera("una orden que no existe: lo dice, ensena la ayuda y acaba con error",
        codigo == 2 and "No conozco la orden" in salida.getvalue() and "ayuda" in salida.getvalue(), salida.getvalue())
+
+print("\n== Idiomas: el instalador y el comando hablan en el de Windows (castellano, ingles o catalan)")
+from alreaidy import idioma  # noqa: E402
+espera("el idioma de Windows: castellano, catalan (tambien valenciano) e ingles; otro, ninguno (sera el ingles)",
+       [idioma.de_windows(n) for n in (0x0C0A, 0x080A, 0x0403, 0x0803, 0x0409, 0x0809, 0x040C)]
+       == ["es", "es", "ca", "ca", "en", "en", ""])
+fijado = os.environ["ALREAIDY_IDIOMA"]
+for valor, esperado in (("en", "en"), ("CA-es", "ca"), ("es", "es")):
+    os.environ["ALREAIDY_IDIOMA"] = valor
+    espera(f"ALREAIDY_IDIOMA={valor} lo fija", idioma.detectar() == esperado, idioma.detectar())
+os.environ["ALREAIDY_IDIOMA"] = "fr"
+espera("ALREAIDY_IDIOMA con otro idioma no vale: el de Windows, o el ingles", idioma.detectar() in idioma.IDIOMAS)
+os.environ["ALREAIDY_IDIOMA"] = fijado
+ordenes = {p: idioma.que_orden(p) for p in ("install", "instal·lar", "installar", "UNINSTALL", "desinstal·lar", "estat",
+                                            "status", "help", "-h", "ajuda", "enable", "disable", "model", "inventada")}
+espera("las ordenes valen en los tres idiomas (y sin el punto volado del catalan)",
+       ordenes == {"install": "instalar", "instal·lar": "instalar", "installar": "instalar", "UNINSTALL": "desinstalar",
+                   "desinstal·lar": "desinstalar", "estat": "estado", "status": "estado", "help": "ayuda", "-h": "ayuda",
+                   "ajuda": "ayuda", "enable": "activar", "disable": "desactivar", "model": "modelo", "inventada": None},
+       ordenes)
+espera("'si' para no preguntar, en los tres idiomas", all(map(idioma.es_si, ("si", "sí", "yes", "y", "-si")))
+       and not idioma.es_si("no"))
+
+
+def en_idioma(codigo, orden):
+    """Lo que escribe una orden del comando en ese idioma."""
+    antes, idioma.IDIOMA = idioma.IDIOMA, codigo
+    salida = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(salida):
+            resultado = alreaidy.main(orden)
+    finally:
+        idioma.IDIOMA = antes
+    return resultado, salida.getvalue()
+
+
+con_grafica(6.0)
+_, texto = en_idioma("en", [])
+espera("en ingles: el estado, con punto decimal y la orden de la ayuda en ingles",
+       "Graphics card:" in texto and "(6.0 GB): compatible, somewhat slower" in texto
+       and "24 of 28 parts on the graphics card" in texto and f"{alreaidy.NOMBRE} help" in texto, texto)
+_, texto = en_idioma("ca", [])
+espera("en catalan: el estado", "Gràfica:" in texto and "(6,0 GB): compatible, una mica més lenta" in texto
+       and f"{alreaidy.NOMBRE} ajuda" in texto, texto)
+_, texto = en_idioma("en", ["help"])
+espera("la ayuda en ingles, con las ordenes en ingles", "the Alreaidy command" in texto and " uninstall " in texto
+       and " install " in texto and " enable " in texto, texto)
+_, texto = en_idioma("ca", ["ajuda"])
+espera("la ayuda en catalan, con las ordenes en catalan", "l'ordre d'Alreaidy" in texto and " desinstal·lar " in texto, texto)
+codigo, texto = en_idioma("en", ["inventada"])
+espera("una orden que no existe, en ingles", codigo == 2 and "Unknown command 'inventada'" in texto, texto)
+antes, idioma.IDIOMA = idioma.IDIOMA, "en"
+motivo = g.recomendar(nvidia(4.0, 0.2), todos)["motivo"]
+idioma.IDIOMA = antes
+espera("el motivo de la recomendacion, en ingles", motivo.startswith("Not compatible with the AI:") and "4.0 GB" in motivo,
+       motivo)
+
+
+def textos_traducidos(ruta):
+    """Las llamadas a t() de un archivo que no tienen sus tres textos (castellano, ingles y catalan) o que no usan
+    las mismas variables en los tres: un dato que falte en un idioma no daria error hasta que saliera ese mensaje."""
+    with open(ruta, encoding="utf-8") as f:
+        arbol = ast.parse(f.read())
+    mal = []
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Name) and nodo.func.id == "t":
+            if len(nodo.args) != 3 or nodo.keywords:
+                mal.append(f"{os.path.basename(ruta)}:{nodo.lineno} no tiene 3 textos")
+                continue
+            variables = [{n.id for v in ast.walk(texto) if isinstance(v, ast.FormattedValue)
+                          for n in ast.walk(v.value) if isinstance(n, ast.Name)} for texto in nodo.args]
+            if not variables[0] == variables[1] == variables[2]:
+                mal.append(f"{os.path.basename(ruta)}:{nodo.lineno} {variables}")
+    return mal
+
+
+mal = [m for nombre in ("instalar.py", "comando.py", "grafica.py")
+       for m in textos_traducidos(os.path.join(RAIZ, "alreaidy", nombre))]
+espera("cada mensaje esta en los tres idiomas y con los mismos datos", not mal, mal)
 instalar._claude, alreaidy._ollama, alreaidy._codex, g.modelos_instalados = guardados
 con_grafica(8.0, {"modelo": "qwen2.5-coder:3b"})  # como estaba
 

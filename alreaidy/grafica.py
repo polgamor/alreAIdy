@@ -21,7 +21,10 @@ import shutil
 import subprocess
 import urllib.request
 
-AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
+from . import idioma
+from .idioma import t
+
+AQUI =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # la carpeta de Alreaidy (la del paquete)
 # 127.0.0.1 y no localhost: en Windows, localhost prueba antes IPv6 (::1), donde Ollama no escucha, y cada
 # llamada esperaba 2 s a que fallara (medido el 29-11-2026).
 OLLAMA = os.environ.get("ALREAIDY_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
@@ -263,38 +266,77 @@ def recomendar(grafica: dict, instalados: set) -> dict:
     para Windows, VS Code y el navegador."""
     total, tipo = grafica["vram_gb"], grafica["tipo"]
     instalado = MODELO_IA in instalados
-    sin_probar = (" Sin probar: Alreaidy se ha medido con graficas NVIDIA; con AMD e Intel, Ollama usa Vulkan "
-                  "y deberia ir, pero nadie lo ha comprobado aun.") if tipo in ("amd", "intel") else ""
+    sin_probar = t(" Sin probar: Alreaidy se ha medido con graficas NVIDIA; con AMD e Intel, Ollama usa Vulkan "
+                   "y deberia ir, pero nadie lo ha comprobado aun.",
+                   " Untested: Alreaidy has been measured on NVIDIA graphics cards; with AMD and Intel, Ollama uses "
+                   "Vulkan and should work, but nobody has checked yet.",
+                   " Sense provar: Alreaidy s'ha mesurat amb gràfiques NVIDIA; amb AMD i Intel, Ollama fa servir "
+                   "Vulkan i hauria de funcionar, però encara no ho ha comprovat ningú.") if tipo in ("amd", "intel") else ""
     if tipo not in DEDICADAS or total < MINIMO_GB - 0.25:  # 0,25 de margen: una de "6 GB" a veces dice 5,9
-        porque = {"integrada": "este PC solo tiene la grafica integrada del procesador",
-                  "ninguna": "este PC no tiene tarjeta grafica"}.get(
-                      tipo, "este PC no tiene una grafica dedicada NVIDIA, AMD o Intel")
+        porque = {"integrada": t("este PC solo tiene la grafica integrada del procesador",
+                                 "this PC only has the graphics built into its processor",
+                                 "aquest PC només té la gràfica integrada del processador"),
+                  "ninguna": t("este PC no tiene tarjeta grafica", "this PC has no graphics card",
+                               "aquest PC no té targeta gràfica")}.get(
+                      tipo, t("este PC no tiene una grafica dedicada NVIDIA, AMD o Intel",
+                              "this PC has no dedicated NVIDIA, AMD or Intel graphics card",
+                              "aquest PC no té cap gràfica dedicada NVIDIA, AMD o Intel"))
         if tipo in DEDICADAS:
-            porque = f"la grafica de este PC tiene {_gb(total)} GB"
+            porque = t(f"la grafica de este PC tiene {_gb(total)} GB", f"this PC's graphics card has {_gb(total)} GB",
+                       f"la gràfica d'aquest PC té {_gb(total)} GB")
         return {"modelo": SIN_IA, "nivel": "sin_ia", "num_ctx": VENTANA, "capas_grafica": 0, "uso_estimado_gb": 0.0,
                 "instalado": instalado,
-                "motivo": f"No compatible con la IA: {porque}, y la IA necesita una grafica dedicada de "
-                          f"{_gb(MINIMO_GB)} GB o mas (recomendado {_gb(RECOMENDADO_GB)} GB). Alreaidy funciona sin "
-                          "ella: mapa_archivo y buscar_en_archivo van igual de rapido." + sin_probar}
+                "motivo": t(f"No compatible con la IA: {porque}, y la IA necesita una grafica dedicada de "
+                            f"{_gb(MINIMO_GB)} GB o mas (recomendado {_gb(RECOMENDADO_GB)} GB). Alreaidy funciona sin "
+                            "ella: mapa_archivo y buscar_en_archivo van igual de rapido.",
+                            f"Not compatible with the AI: {porque}, and the AI needs a dedicated graphics card with "
+                            f"{_gb(MINIMO_GB)} GB or more ({_gb(RECOMENDADO_GB)} GB recommended). Alreaidy works "
+                            "without it: mapa_archivo and buscar_en_archivo are just as fast.",
+                            f"No compatible amb la IA: {porque}, i la IA necessita una gràfica dedicada de "
+                            f"{_gb(MINIMO_GB)} GB o més (recomanat {_gb(RECOMENDADO_GB)} GB). Alreaidy funciona "
+                            "sense: mapa_archivo i buscar_en_archivo van igual de ràpid.") + sin_probar}
     pesos, kb = next((p, k) for nombre, p, k in MODELOS if nombre == MODELO_IA)
     presupuesto, entero = total - RESERVA_MIN_GB, uso_gb(pesos, kb)
     if presupuesto >= entero:
         capas, uso, nivel = CAPAS_IA, entero, "rapida"
-        motivo = (f"Compatible: tu grafica ({_gb(total)} GB) tiene sitio para toda la IA (unos {_gb(uso)} GB) y deja "
-                  f"{_gb(RESERVA_MIN_GB)} GB libres para Windows, VS Code y el navegador.")
+        motivo = t(f"Compatible: tu grafica ({_gb(total)} GB) tiene sitio para toda la IA (unos {_gb(uso)} GB) y "
+                   f"deja {_gb(RESERVA_MIN_GB)} GB libres para Windows, VS Code y el navegador.",
+                   f"Compatible: your graphics card ({_gb(total)} GB) has room for the whole AI (about {_gb(uso)} GB) "
+                   f"and leaves {_gb(RESERVA_MIN_GB)} GB free for Windows, VS Code and your browser.",
+                   f"Compatible: la teva gràfica ({_gb(total)} GB) té lloc per a tota la IA (uns {_gb(uso)} GB) i "
+                   f"deixa {_gb(RESERVA_MIN_GB)} GB lliures per a Windows, VS Code i el navegador.")
     else:
         capas = max(0, min(CAPAS_IA - 1, int((presupuesto - FIJO_CAPAS_GB) / GB_POR_CAPA + 1e-9)))
         uso, nivel = FIJO_CAPAS_GB + capas * GB_POR_CAPA, "algo_lenta"
         mas = round((lentitud(capas) - 1) * 10) * 10
-        motivo = (f"Compatible, algo mas lenta: con {_gb(total)} GB, dejando {_gb(RESERVA_MIN_GB)} GB libres para "
-                  f"Windows, caben {capas} de las {CAPAS_IA} partes de la IA en la grafica y el resto va al "
-                  f"procesador (un {mas} % mas lenta, mas o menos). Con {_gb(RECOMENDADO_GB)} GB cabria entera.")
+        motivo = t(f"Compatible, algo mas lenta: con {_gb(total)} GB, dejando {_gb(RESERVA_MIN_GB)} GB libres para "
+                   f"Windows, caben {capas} de las {CAPAS_IA} partes de la IA en la grafica y el resto va al "
+                   f"procesador (un {mas} % mas lenta, mas o menos). Con {_gb(RECOMENDADO_GB)} GB cabria entera.",
+                   f"Compatible, somewhat slower: with {_gb(total)} GB, leaving {_gb(RESERVA_MIN_GB)} GB free for "
+                   f"Windows, {capas} of the AI's {CAPAS_IA} parts fit on the graphics card and the rest runs on the "
+                   f"processor (roughly {mas}% slower). With {_gb(RECOMENDADO_GB)} GB it would fit entirely.",
+                   f"Compatible, una mica més lenta: amb {_gb(total)} GB, deixant {_gb(RESERVA_MIN_GB)} GB lliures per "
+                   f"a Windows, hi caben {capas} de les {CAPAS_IA} parts de la IA a la gràfica i la resta va al "
+                   f"processador (un {mas} % més lenta, més o menys). Amb {_gb(RECOMENDADO_GB)} GB hi cabria sencera.")
     return {"modelo": MODELO_IA, "nivel": nivel, "num_ctx": VENTANA, "capas_grafica": capas,
             "uso_estimado_gb": round(uso, 1), "instalado": instalado, "motivo": motivo + sin_probar}
 
 
 def _gb(valor: float) -> str:
-    return f"{valor:.1f}".replace(".", ",")
+    return idioma.gb(valor)
+
+
+def nombre_grafica(nombre) -> str:
+    """El nombre de la grafica para ensenarlo: 'ninguna' (lo que se guarda sin grafica) en el idioma de la persona."""
+    return t("ninguna", "none", "cap") if nombre == "ninguna" else str(nombre)
+
+
+def nivel(recomendado: dict) -> str:
+    """Si la grafica es compatible con la IA, en pocas palabras y en minusculas: para 'alreaidy' (el estado)."""
+    return {"rapida": t("compatible", "compatible", "compatible"),
+            "algo_lenta": t("compatible, algo mas lenta", "compatible, somewhat slower", "compatible, una mica més lenta"),
+            "sin_ia": t("no compatible con la IA", "not compatible with the AI", "no compatible amb la IA")}.get(
+                str(recomendado.get("nivel", "")), "?")
 
 
 # ---------------------------------------------------------------- proyecto.yaml
@@ -358,18 +400,26 @@ def _yaml(valor) -> str:
 
 def _bloque(eleccion: dict, grafica: dict, recomendado: dict) -> list:
     elegido = lambda clave: _yaml(eleccion.get(clave, "auto") if eleccion.get(clave) not in (None, "") else "auto")
+    la_escribe = t("# la escribe Alreaidy", "# written by Alreaidy", "# l'escriu Alreaidy")
     lineas = [
-        INICIO,
-        "#     'auto' = lo recomendado para tu grafica. Alreaidy rellena 'grafica' y 'recomendado'.",
+        INICIO,  # siempre igual, en cualquier idioma: es la marca con la que se encuentra la seccion
+        t("#     'auto' = lo recomendado para tu grafica. Alreaidy rellena 'grafica' y 'recomendado'.",
+          "#     'auto' = what is recommended for your graphics card. Alreaidy fills in 'grafica' and 'recomendado'.",
+          "#     'auto' = el que es recomana per a la teva gràfica. Alreaidy omple 'grafica' i 'recomendado'."),
         "alreaidy:",
-        f"  modelo: {elegido('modelo'):<22} # auto, ninguno (sin IA) o un modelo de Ollama, p. ej. \"qwen2.5-coder:7b\"",
-        f"  num_ctx: {elegido('num_ctx'):<21} # auto, o la ventana en tokens (p. ej. 8192)",
-        "  grafica:                       # la escribe Alreaidy",
+        f"  modelo: {elegido('modelo'):<22} "
+        + t('# auto, ninguno (sin IA) o un modelo de Ollama, p. ej. "qwen2.5-coder:7b"',
+            '# auto, ninguno (no AI) or an Ollama model, e.g. "qwen2.5-coder:7b"',
+            '# auto, ninguno (sense IA) o un model d\'Ollama, p. ex. "qwen2.5-coder:7b"'),
+        f"  num_ctx: {elegido('num_ctx'):<21} "
+        + t("# auto, o la ventana en tokens (p. ej. 8192)", "# auto, or the context window in tokens (e.g. 8192)",
+            "# auto, o la finestra en tokens (p. ex. 8192)"),
+        "  grafica:                       " + la_escribe,
         f"    nombre: {_yaml(grafica['nombre'])}",
         f"    vram_gb: {grafica['vram_gb']:.1f}",
         f"    en_uso_gb: {grafica['en_uso_gb']:.1f}",
         f"    analizada: {_yaml(grafica.get('analizada') or datetime.datetime.now().strftime('%Y-%m-%d %H:%M'))}",
-        "  recomendado:                   # la escribe Alreaidy",
+        "  recomendado:                   " + la_escribe,
     ]
     lineas += [f"    {clave}: {_yaml(valor)}" for clave, valor in recomendado.items()]
     return lineas + [FIN]
@@ -390,8 +440,12 @@ def guardar_seccion(ruta: str, eleccion: dict, grafica: dict, recomendado: dict)
     """Reescribe solo la seccion 'alreaidy' del archivo; el resto queda tal cual. Si el archivo
     no existe (alreaidy.yaml, sin Agentic OS), lo crea."""
     if not os.path.isfile(ruta):
-        cabecera = ("# Ajustes de Alreaidy. Se crean solos al instalar y se rehacen si cambias de grafica:\n"
-                    "# no hace falta tocarlos. Para fijar otro modelo, cambia 'auto' por su nombre.\n")
+        cabecera = t("# Ajustes de Alreaidy. Se crean solos al instalar y se rehacen si cambias de grafica:\n"
+                     "# no hace falta tocarlos. Para fijar otro modelo, cambia 'auto' por su nombre.\n",
+                     "# Alreaidy settings. They are created on install and redone if you change graphics card:\n"
+                     "# no need to touch them. To pin another model, replace 'auto' with its name.\n",
+                     "# Ajustos d'Alreaidy. Es creen sols en instal·lar i es refan si canvies de gràfica:\n"
+                     "# no cal tocar-los. Per fixar un altre model, canvia 'auto' pel seu nom.\n")
         os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
         with open(ruta, "w", encoding="utf-8", newline="") as f:
             f.write(cabecera)
@@ -441,20 +495,38 @@ def analizar(guardar: bool = True, mostrar: bool = True, ruta: str = None, grafi
     if guardar:
         guardar_seccion(ruta, leer_seccion(ruta), grafica, recomendado)
     if mostrar:
-        en_uso = (f"en uso ahora: {_gb(grafica['en_uso_gb'])} GB" if grafica.get("medido", True)
-                  else "lo que esta en uso no se puede medir")
-        print(f"Grafica: {grafica['nombre']}" + (f" ({_gb(grafica['vram_gb'])} GB; {en_uso})" if grafica["vram_gb"] else ""))
+        en_uso_gb = _gb(grafica["en_uso_gb"])
+        en_uso = (t(f"en uso ahora: {en_uso_gb} GB", f"in use now: {en_uso_gb} GB", f"en ús ara: {en_uso_gb} GB")
+                  if grafica.get("medido", True) else
+                  t("lo que esta en uso no se puede medir", "how much is in use can't be measured",
+                    "no es pot mesurar quant n'hi ha en ús"))
+        print(t("Grafica: ", "Graphics card: ", "Gràfica: ") + nombre_grafica(grafica["nombre"])
+              + (f" ({_gb(grafica['vram_gb'])} GB; {en_uso})" if grafica["vram_gb"] else ""))
         print(recomendado["motivo"])
         if recomendado["modelo"] != SIN_IA:
-            print(f"IA: {recomendado['modelo']}, {recomendado['capas_grafica']} de {CAPAS_IA} partes en la grafica"
-                  + ("" if recomendado["instalado"] else " (aun no esta descargado: se descarga al instalar)"))
-            print(f"Aviso: mientras la IA trabaja, y hasta 5 minutos despues, ocupa unos "
-                  f"{_gb(recomendado['uso_estimado_gb'])} GB de la grafica. No conviene usarla mientras juegas o haces "
-                  "tareas pesadas con la grafica: las dos cosas irian mas lentas.")
+            modelo, capas, uso = recomendado["modelo"], recomendado["capas_grafica"], _gb(recomendado["uso_estimado_gb"])
+            print(t(f"IA: {modelo}, {capas} de {CAPAS_IA} partes en la grafica",
+                    f"AI: {modelo}, {capas} of {CAPAS_IA} parts on the graphics card",
+                    f"IA: {modelo}, {capas} de {CAPAS_IA} parts a la gràfica")
+                  + ("" if recomendado["instalado"] else
+                     t(" (aun no esta descargado: se descarga al instalar)",
+                       " (not downloaded yet: it is downloaded on install)",
+                       " (encara no està baixat: es baixa en instal·lar)")))
+            print(t(f"Aviso: mientras la IA trabaja, y hasta 5 minutos despues, ocupa unos {uso} GB de la grafica. "
+                    "No conviene usarla mientras juegas o haces tareas pesadas con la grafica: las dos cosas irian "
+                    "mas lentas.",
+                    f"Note: while the AI is working, and for up to 5 minutes afterwards, it takes about {uso} GB of "
+                    "the graphics card. Better not to use it while gaming or doing other heavy graphics work: both "
+                    "would run slower.",
+                    f"Avís: mentre la IA treballa, i fins a 5 minuts després, ocupa uns {uso} GB de la gràfica. No "
+                    "convé fer-la servir mentre jugues o fas tasques pesades amb la gràfica: totes dues coses anirien "
+                    "més lentes."))
         if guardar:
             eleccion = leer_seccion(ruta)
-            print(f"Guardado en {ruta} (seccion alreaidy). Con 'auto' se usa lo recomendado; "
-                  f"ahora: modelo={eleccion.get('modelo', 'auto')}, num_ctx={eleccion.get('num_ctx', 'auto')}.")
+            ahora = f"modelo={eleccion.get('modelo', 'auto')}, num_ctx={eleccion.get('num_ctx', 'auto')}"
+            print(t(f"Guardado en {ruta} (seccion alreaidy). Con 'auto' se usa lo recomendado; ahora: {ahora}.",
+                    f"Saved in {ruta} (alreaidy section). With 'auto', the recommended setting is used; now: {ahora}.",
+                    f"Desat a {ruta} (secció alreaidy). Amb 'auto' es fa servir el recomanat; ara: {ahora}."))
     return grafica, recomendado
 
 
