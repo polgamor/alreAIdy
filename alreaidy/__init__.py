@@ -1,4 +1,4 @@
-"""Alreaidy: "Your agent has alreAIdy read it."
+"""Alreaidy: "Your agent has already read it."
 
 Para que tu agente de programacion (Claude Code o Codex) lea archivos grandes y codigo sin gastar tokens,
 con una IA que funciona en tu propio PC (Ollama).

@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/polgamor/alreaidy/main/assets/banner.png" width="100%" alt="alreAIdy: a graphics card with a robot face, next to the name and the tagline">
+  <img src="https://raw.githubusercontent.com/polgamor/alreaidy/main/assets/banner.png?v=2" width="100%" alt="alreAIdy: a graphics card with a robot face, next to the name and the tagline">
 </p>
 
 # alreAIdy
 
-> **Your agent has alreAIdy read it.**
+> **Your agent has already read it.**
 
 **English** · [Español](https://github.com/polgamor/alreaidy/blob/main/README.es.md) · [Català](https://github.com/polgamor/alreaidy/blob/main/README.ca.md)
 
