@@ -1,142 +1,157 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/polgamor/alreaidy/main/assets/banner.png" width="100%" alt="alreAIdy: a graphics card with a robot face, next to the name and the tagline">
+</p>
+
 # alreAIdy
 
 > **Your agent has alreAIdy read it.**
 
-Para que tu agente de programación (Claude Code o Codex) lea archivos grandes y código sin gastar tokens. Lo exacto, como el índice de un archivo o una búsqueda, lo hace Python al instante. Lo que pide entender el archivo lo hace una IA que funciona en tu propio PC, con [Ollama](https://ollama.com).
+**English** · [Español](https://github.com/polgamor/alreaidy/blob/main/README.es.md) · [Català](https://github.com/polgamor/alreaidy/blob/main/README.ca.md)
 
-Tu agente ya no tiene que leerse un archivo de 5.000 líneas entero: le pide a Alreaidy el índice, una búsqueda o una respuesta, y recibe solo eso.
+Alreaidy lets your coding agent (Claude Code or Codex) read big files and code without spending tokens. The exact work, like a file's outline or a search, is done instantly by Python. The work that needs to understand the file is done by an AI running on your own PC, with [Ollama](https://ollama.com).
 
-## Instalar
+Your agent no longer has to read a 5,000-line file from top to bottom: it asks Alreaidy for the outline, a search or an answer, and gets only that.
 
-1. Abre PowerShell y escribe estas dos órdenes:
+## Install
+
+1. Open PowerShell and type these two commands:
 
    ```powershell
    py -m pip install alreaidy
-   py -m alreaidy instalar
+   py -m alreaidy install
    ```
 
-2. Cuando acabe, abre una conversación nueva en Claude Code o en Codex. Ya está: tu agente usará Alreaidy cuando le haga falta.
+2. When it finishes, open a new conversation in Claude Code or Codex. That's it: your agent will use Alreaidy whenever it needs to.
 
-La primera orden descarga Alreaidy desde [PyPI](https://pypi.org/project/alreaidy/), el catálogo oficial de paquetes de Python. La segunda lo deja listo en tu PC. Te explica lo que va a hacer, te pregunta antes de empezar y después:
+The first command downloads Alreaidy from [PyPI](https://pypi.org/project/alreaidy/), the official catalog of Python packages. The second one sets it up on your PC. It explains what it is going to do and asks before starting. Then it:
 
-- mira tu tarjeta gráfica y te dice si es compatible con la IA (ver [Qué necesitas](#qué-necesitas)); si no lo es, te avisa de que Alreaidy está pensado para gráficas potentes y eliges: seguir con la IA, que irá muy lenta, seguir sin ella o cancelar (y quita lo que se haya instalado);
-- si es compatible y no tienes [Ollama](https://ollama.com), que es lo que mueve la IA en tu PC, te dice cuánto ocupa, te pregunta y lo instala (es gratis y no necesita permisos de administrador);
-- descarga el modelo de IA;
-- lo activa en Claude Code y en Codex (en los que tengas), para todos tus proyectos;
-- te deja el comando [`alreaidy`](#el-comando-alreaidy), para ver el estado, cambiar el modelo o desinstalarlo;
-- y comprueba que funciona.
+- checks your graphics card and tells you whether it can run the AI (see [What you need](#what-you-need)). If it can't, it warns you that Alreaidy is meant for powerful graphics cards, and you choose: continue with the AI, which will be very slow; continue without it; or cancel, which removes whatever was installed;
+- if your card can run it and you don't have [Ollama](https://ollama.com), the program that runs the AI on your PC, tells you how much space it takes, asks you and installs it (it's free and doesn't need administrator rights);
+- downloads the AI model;
+- enables Alreaidy in Claude Code and in Codex (whichever you have), for all your projects;
+- leaves you the [`alreaidy`](#the-alreaidy-command) command, to see the status, change the model or uninstall it;
+- and checks that everything works.
 
-La puedes repetir cuando quieras, por ejemplo si instalas Codex más adelante: lo que ya está hecho se lo salta.
+You can run it again whenever you want, for example if you install Codex later: it skips whatever is already done.
 
-**Si PowerShell no conoce `py`**, te falta Python. Instálalo con `winget install Python.Python.3.13` (o desde [python.org](https://www.python.org/downloads/)), abre otra ventana de PowerShell y vuelve a probar.
+**If PowerShell doesn't know `py`**, you don't have Python. Install it with `winget install Python.Python.3.13` (or from [python.org](https://www.python.org/downloads/)), open a new PowerShell window and try again.
 
-**Para actualizarlo**, escribe `py -m pip install -U alreaidy`. Tus ajustes se quedan como estaban.
+**To update it**, type `py -m pip install -U alreaidy`. Your settings stay as they were.
 
-**Si prefieres el código**, con `git clone`, desde su carpeta:
+**If you prefer the source code**, after `git clone`, from its folder:
 
 ```powershell
 py -m venv .venv
 .venv\Scripts\python.exe -m pip install -e .
-.venv\Scripts\python.exe -m alreaidy instalar
+.venv\Scripts\python.exe -m alreaidy install
 ```
 
-## Qué necesitas
+## Languages
 
-- Windows 10 u 11.
-- Python 3.10 o posterior.
-- Claude Code o Codex.
-- **Para la IA, una tarjeta gráfica dedicada de 6 GB o más** (recomendado 8 GB):
+The installer and the `alreaidy` command speak your Windows language: English, Spanish or Catalan (English for any other language). Their commands work in all three (`install`, `instalar` or `instal·lar`). To choose a language yourself, set the `ALREAIDY_IDIOMA` environment variable to `en`, `es` or `ca`.
 
-  | Tu gráfica | La IA |
+What Alreaidy tells your agent is in Spanish, like the names of its tools. Your agent understands it and answers you in your language.
+
+## What you need
+
+- Windows 10 or 11.
+- Python 3.10 or later.
+- Claude Code or Codex.
+- **For the AI, a dedicated graphics card with 6 GB or more** (8 GB recommended):
+
+  | Your graphics card | The AI |
   | --- | --- |
-  | 8 GB o más | Entera en la gráfica: rápida |
-  | 6 GB | Una parte va al procesador: un 20 % más lenta, más o menos |
-  | Menos de 6 GB, la integrada del procesador o ninguna | Te avisa al instalar y eliges: sin IA (el índice y la búsqueda funcionan igual de rápido) o con la IA, unas 9 veces más lenta |
+  | 8 GB or more | Entirely on the graphics card: fast |
+  | 6 GB | Part of it runs on the processor: about 20% slower |
+  | Less than 6 GB, the processor's built-in graphics, or none | It warns you on install and you choose: no AI (the outline and the search work just as fast) or the AI, about 9 times slower |
 
-  Está probado con NVIDIA. Con AMD e Intel debería funcionar igual (Ollama las usa con Vulkan), pero aún no se ha probado.
-- Espacio en disco, si tu gráfica es compatible: unos 2 GB para Ollama, si no lo tienes, y 4,7 GB para el modelo de IA.
+  Tested with NVIDIA. With AMD and Intel it should work the same (Ollama uses them through Vulkan), but it hasn't been tested yet.
+- Disk space, if your graphics card can run the AI: about 2 GB for Ollama, if you don't have it, and 4.7 GB for the AI model.
 
-Mientras la IA trabaja, y hasta 5 minutos después, ocupa unos 5 GB de la gráfica. **No conviene usarla mientras juegas o haces tareas pesadas con la gráfica:** las dos cosas irían más lentas. Alreaidy siempre deja 1,5 GB de la gráfica libres para Windows, el editor y el navegador.
+While the AI is working, and for up to 5 minutes afterwards, it takes about 5 GB of the graphics card. **Better not to use it while gaming or doing other heavy graphics work:** both would run slower. Alreaidy always leaves 1.5 GB of the graphics card free for Windows, your editor and your browser.
 
-## Qué puede hacer tu agente con Alreaidy
+## What your agent can do with Alreaidy
 
-| Herramienta | Qué hace | IA |
+| Tool | What it does | AI |
 | --- | --- | --- |
-| `mapa_archivo` | El índice del archivo: funciones, clases y secciones, con sus líneas | No |
-| `buscar_en_archivo` | Busca un texto exacto y lo devuelve con las líneas de alrededor y la función en la que está | No |
-| `localizar_en_archivo` | Encuentra dónde se trata algo («dónde se valida el email») y devuelve esas líneas tal cual | Sí |
-| `preguntar_a_archivo` | Responde preguntas sobre el archivo citando las líneas; Python comprueba cada cita | Sí |
+| `mapa_archivo` | The file's outline: functions, classes and sections, with their lines | No |
+| `buscar_en_archivo` | Searches for an exact text and returns it with the surrounding lines and the function it's in | No |
+| `localizar_en_archivo` | Finds where something is handled ("where is the email validated") and returns those lines as they are | Yes |
+| `preguntar_a_archivo` | Answers questions about the file, quoting the lines; Python checks every quote | Yes |
 
-Lee archivos de texto de hasta 50 MB: código, JSON, YAML, Markdown, logs, CSV… Los PDF o los documentos de Word hay que pasarlos antes a texto. Las dos primeras herramientas no necesitan la IA: funcionan aunque no tengas Ollama.
+It reads text files of up to 50 MB: code, JSON, YAML, Markdown, logs, CSV… PDFs and Word documents have to be converted to text first. The first two tools don't need the AI: they work even without Ollama.
 
-La IA lee unos 13 KB cada pocos segundos, así que con archivos enormes calcula antes cuánto tardaría. Si pasa de 10 minutos, no empieza: le dice a tu agente cuánto tardaría y qué usar en su lugar (la búsqueda, o `localizar_en_archivo` con un filtro, que solo lee las partes que lo cumplen).
+The AI reads about 13 KB every few seconds, so with huge files it first works out how long it would take. If that's more than 10 minutes, it doesn't start: it tells your agent how long it would take and what to use instead (the search, or `localizar_en_archivo` with a filter, which only reads the parts that match it).
 
-## Qué sale de tu PC
+## What leaves your PC
 
-- **Tus archivos, no.** Alreaidy los lee en tu PC y la IA funciona en tu gráfica.
-- **Lo que Alreaidy le devuelve a tu agente** (el índice, las líneas encontradas o la respuesta) pasa a la conversación, como cualquier cosa que lee tu agente. Y tu agente sí funciona en la nube.
-- **Internet solo hace falta para instalar y actualizar:** Alreaidy, el paquete `mcp`, Ollama y el modelo de IA.
+- **Your files don't.** Alreaidy reads them on your PC and the AI runs on your graphics card.
+- **What Alreaidy returns to your agent** (the outline, the lines found or the answer) goes into the conversation, like anything else your agent reads. And your agent does run in the cloud.
+- **Internet is only needed to install and update:** Alreaidy, the `mcp` package, Ollama and the AI model.
 
-## Mensajes que puedes ver
+## Messages you may see
 
-- **ESPERA:** Alreaidy está descargando su modelo de IA. Solo pasa la primera vez. Mientras, el índice y la búsqueda funcionan.
-- **ERROR:** falta algo, por ejemplo Ollama. El mensaje dice qué hacer.
-- **AVISO: solo el …% de la IA cabía en la gráfica:** había un juego u otro programa usando la gráfica, y parte de la IA ha ido al procesador, más lenta. Alreaidy la saca de la gráfica al acabar, así que la siguiente vez se vuelve a cargar entera si ya hay sitio.
-- **AVISO: no he empezado:** el archivo es tan grande que la IA tardaría más de 10 minutos. El mensaje dice cuánto tardaría y qué usar en su lugar.
+Your agent may show you these messages from Alreaidy (they begin with a Spanish word):
 
-## El comando `alreaidy`
+- **ESPERA** (wait): Alreaidy is downloading its AI model. It only happens the first time. Meanwhile, the outline and the search work.
+- **ERROR:** something is missing, for example Ollama. The message says what to do.
+- **AVISO: solo el … % de la IA cabia en la grafica** (only …% of the AI fit on the graphics card): a game or another program was using the graphics card, and part of the AI ran on the processor, slower. Alreaidy takes the AI off the graphics card when it finishes, so next time it loads entirely again if there's room.
+- **AVISO: no he empezado** (I haven't started): the file is so big that the AI would take more than 10 minutes. The message says how long it would take and what to use instead.
 
-La instalación deja el comando `alreaidy` en tu PC. Escríbelo en una ventana nueva de cmd o PowerShell (en la terminal de VS Code, reinicia antes VS Code):
+## The `alreaidy` command
 
-| Escribe | Para |
+The installation leaves the `alreaidy` command on your PC. Type it in a new cmd or PowerShell window (for the VS Code terminal, restart VS Code first):
+
+| Type | To |
 | --- | --- |
-| `alreaidy` | Ver el estado: tu gráfica, el modelo de IA, si Ollama está abierto y en qué agentes está activo |
-| `alreaidy modelo` | Ver los modelos que puedes elegir, con lo que ocupan y lo medido de cada uno |
-| `alreaidy modelo <nombre>` | Cambiar el modelo (mira [Cambiar el modelo](#cambiar-el-modelo-opcional)) |
-| `alreaidy instalar` | Repetir la instalación: hace solo lo que falte |
-| `alreaidy desactivar` | Quitarlo de Claude Code y de Codex sin borrar nada |
-| `alreaidy activar` | Volver a ponerlo |
-| `alreaidy desinstalar` | Quitarlo de tu PC (mira [Desinstalar](#desinstalar)) |
+| `alreaidy` | See the status: your graphics card, the AI model, whether Ollama is open and which agents it's enabled in |
+| `alreaidy model` | See the models you can choose, with their size and what was measured for each |
+| `alreaidy model <name>` | Change the model (see [Changing the model](#changing-the-model-optional)) |
+| `alreaidy install` | Run the installation again: it only does what's missing |
+| `alreaidy disable` | Remove it from Claude Code and Codex without deleting anything |
+| `alreaidy enable` | Put it back |
+| `alreaidy uninstall` | Remove it from your PC (see [Uninstall](#uninstall)) |
+| `alreaidy help` | See all of this |
 
-Lo que cambies se nota en la siguiente conversación de tu agente. También se lo puedes pedir a tu agente («¿qué modelo usa Alreaidy?», «desactiva Alreaidy»): Alreaidy le explica el comando al conectarse, y lo ejecuta él. En Claude Code, además, `/mcp` lo activa y desactiva desde su panel.
+Whatever you change takes effect in your agent's next conversation. You can also ask your agent ("which model does Alreaidy use?", "disable Alreaidy"): Alreaidy explains the command to it when it connects, and your agent runs it. In Claude Code, `/mcp` also enables and disables it from its panel.
 
-## Cambiar el modelo (opcional)
+## Changing the model (optional)
 
-Con `alreaidy modelo <nombre>`, donde `<nombre>` puede ser:
+With `alreaidy model <name>`, where `<name>` can be:
 
-- `auto`: lo recomendado para tu gráfica (`qwen2.5-coder:7b`, o sin IA si tu gráfica no llega al mínimo).
-- `ninguno`: sin IA, aunque tu gráfica dé para ella.
-- El nombre de un modelo de Ollama, por ejemplo `qwen2.5-coder:7b` para usar la IA aunque tu gráfica no llegue al mínimo (irá lenta: de 2 a 10 veces más). Los modelos más pequeños, como `qwen2.5-coder:3b`, van más rápido, pero medido con preguntas de respuesta conocida, sus respuestas no sirven.
+- `auto`: what is recommended for your graphics card (`qwen2.5-coder:7b`, or no AI if your card doesn't reach the minimum).
+- `none`: no AI, even if your graphics card can run it.
+- The name of an Ollama model, for example `qwen2.5-coder:7b`, to use the AI even if your graphics card doesn't reach the minimum (it will be slow: 2 to 10 times slower). Smaller models, like `qwen2.5-coder:3b`, are faster, but when measured with questions whose answers are known, their answers are useless.
 
-Si el modelo no está descargado, te pregunta si lo descarga. El ajuste se guarda en `%LOCALAPPDATA%\Alreaidy\alreaidy.yaml` (si usas el código con `git clone`, en su carpeta); también lo puedes cambiar ahí a mano.
+If the model isn't downloaded, it asks whether to download it. The setting is saved in `%LOCALAPPDATA%\Alreaidy\alreaidy.yaml` (if you use the source code with `git clone`, in its folder); you can also change it there by hand.
 
-## Desinstalar
+## Uninstall
 
-Escribe `alreaidy desinstalar`. Te explica lo que va a hacer y pregunta antes de empezar:
+Type `alreaidy uninstall`. It explains what it is going to do and asks before starting:
 
-- lo quita de Claude Code, de Codex y del comando `alreaidy`;
-- te pregunta si borra el modelo de IA, que libera 4,7 GB (si otra copia de Alreaidy lo usa, no lo borra);
-- te pregunta si desinstala Ollama (por defecto no, por si lo usan otros programas);
-- y borra sus ajustes y quita el paquete con pip (si usas el código con `git clone`, tu carpeta no la toca).
+- it removes Alreaidy from Claude Code, from Codex and the `alreaidy` command;
+- it asks whether to delete the AI model, which frees 4.7 GB (if another copy of Alreaidy uses it, it doesn't delete it);
+- it asks whether to uninstall Ollama (no by default, in case other programs use it);
+- and it deletes its settings and removes the package with pip (if you use the source code with `git clone`, your folder isn't touched).
 
-Si el comando no funciona, prueba con `py -m alreaidy desinstalar`. Y si tampoco, a mano:
+If the command doesn't work, try `py -m alreaidy uninstall`. And if that doesn't work either, by hand:
 
-1. En Claude Code: `claude mcp remove alreaidy --scope user`
-2. En Codex: borra el bloque que empieza por `# >>> Alreaidy (alreaidy)` en `%USERPROFILE%\.codex\config.toml`.
-3. Escribe `py -m pip uninstall alreaidy`, borra la carpeta `%LOCALAPPDATA%\Alreaidy` y quita `%LOCALAPPDATA%\Alreaidy\bin` de tu PATH (en Windows: «Editar las variables de entorno de esta cuenta»).
-4. Si quieres liberar el espacio del modelo de IA (4,7 GB): `ollama rm qwen2.5-coder:7b`.
-5. Si ya no quieres Ollama, desinstálalo desde Configuración > Aplicaciones, como cualquier programa.
+1. In Claude Code: `claude mcp remove alreaidy --scope user`
+2. In Codex: delete the block that starts with `# >>> Alreaidy (alreaidy)` in `%USERPROFILE%\.codex\config.toml`.
+3. Type `py -m pip uninstall alreaidy`, delete the `%LOCALAPPDATA%\Alreaidy` folder and remove `%LOCALAPPDATA%\Alreaidy\bin` from your PATH (in Windows: "Edit environment variables for your account").
+4. To free the AI model's space (4.7 GB): `ollama rm qwen2.5-coder:7b`.
+5. If you no longer want Ollama, uninstall it from Settings > Apps, like any other program.
 
-## Pruebas
+## Tests
 
-Con el código (`git clone`), desde su carpeta:
+With the source code (`git clone`), from its folder:
 
-1. `.venv\Scripts\python.exe -B pruebas\pruebas_logica.py`: la lógica, sin la IA de verdad.
-2. `python -B pruebas\prueba_protocolo.py`: Alreaidy hablando con un agente como lo haría Claude Code.
-3. Con Ollama abierto, `.venv\Scripts\python.exe -B pruebas\prueba_ollama.py`: la IA de verdad, con preguntas de respuesta conocida.
+1. `.venv\Scripts\python.exe -B pruebas\pruebas_logica.py`: the logic, without the real AI.
+2. `python -B pruebas\prueba_protocolo.py`: Alreaidy talking to an agent the way Claude Code would.
+3. With Ollama open, `.venv\Scripts\python.exe -B pruebas\prueba_ollama.py`: the real AI, with questions whose answers are known.
 
-Los ejemplos de las pruebas, en `pruebas\ejemplos`, son inventados.
+The test examples, in `pruebas\ejemplos`, are made up.
 
-## Licencia
+## License
 
-MIT: puedes usarlo, cambiarlo y compartirlo, manteniendo el aviso de copyright. Ver [LICENSE](LICENSE).
+MIT: you can use it, change it and share it, keeping the copyright notice. See [LICENSE](https://github.com/polgamor/alreaidy/blob/main/LICENSE).

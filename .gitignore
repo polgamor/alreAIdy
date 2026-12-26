@@ -18,7 +18,8 @@ CLAUDE.md
 # Archivo grande de pruebas antiguas
 carga_masiva.txt
 
-assets/
+# Una copia repetida de assets/icon.png (el icono y la vista previa si van al repositorio)
+assets/icon-1
 # El comando alreaidy: lo crea 'alreaidy instalar' en cada PC
 bin/
 
